@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+
+# C++ / CMake
+build/
+out/
+compile_commands.json
+.cache/
+*.o
+*.a
+*.so
+
+# Data / ephemeris downloaded by test libraries (e.g. skyfield)
+*.bsp
+*.tls
+finals2000A.all
+
+# Local state / snapshots
+.kestrel/
+
+# OS / Editor
+.DS_Store
+.zed/
+.vscode/
