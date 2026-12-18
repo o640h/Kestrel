@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: install just
+        uses: extractions/setup-just@v3
+
+      - name: sync dependencies
+        run: uv sync --locked
+
+      - name: lint & format check
+        run: just check
+
+      - name: run tests
+        run: just test
