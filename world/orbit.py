@@ -39,18 +39,26 @@ def orbital_period(semi_major_axis: float) -> float:
     return 2.0 * math.pi * math.sqrt(semi_major_axis**3 / MU_EARTH)
 
 
-def circular_orbit_state(altitude_m: float, inclination_deg: float) -> State:
-    """Initial ECI state for a circular orbit crossing the equator on +x."""
+def circular_orbit_state(
+    altitude_m: float, inclination_deg: float, arg_lat_rad: float = 0.0
+) -> State:
+    """Initial ECI state for a circular orbit at arugment of latitude u."""
     r = R_EARTH + altitude_m
     v = math.sqrt(MU_EARTH / r)
     inc = math.radians(inclination_deg)
+
+    cos_u = math.cos(arg_lat_rad)
+    sin_u = math.sin(arg_lat_rad)
+    cos_i = math.cos(inc)
+    sin_i = math.sin(inc)
+
     return State(
-        x=r,
-        y=0.0,
-        z=0.0,
-        vx=0.0,
-        vy=v * math.cos(inc),
-        vz=v * math.sin(inc),
+        x=r * cos_u,
+        y=r * sin_u * cos_i,
+        z=r * sin_u * sin_i,
+        vx=-v * sin_u,
+        vy=v * cos_u * cos_i,
+        vz=v * cos_u * sin_i,
     )
 
 

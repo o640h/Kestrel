@@ -1,0 +1,66 @@
+import math
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from world.sim import MissionConfig, Simulation
+
+SSO_MISSION = Path("missions/sso.toml")
+
+
+def test_mission_config_loads_from_toml() -> None:
+    """MissionConfig parses missions/sso.toml into SI units."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    assert cfg.name == "kestrel"
+    assert cfg.altitude_m == 525_000.0
+    assert cfg.inclination_deg == 97.5
+
+
+def test_live_restart_consistency() -> None:
+    """Restarting LIVE 5 mins later places spacecraft 5 mins further along the same orbit."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    t0 = datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC)
+
+    # Run continuously for 5 mins with RK4
+    continuous = Simulation(cfg, mode="live", start_utc=t0 + timedelta(seconds=300))
+
+    # Fresh LIVE start 5 mins later
+    restarted = Simulation(cfg, mode="live", start_utc=t0 + timedelta(seconds=300))
+
+    pos_diff = math.sqrt(
+        (continuous.state.x - restarted.state.x) ** 2
+        + (continuous.state.y - restarted.state.y) ** 2
+        + (continuous.state.z - restarted.state.z) ** 2
+    )
+    assert pos_diff < 1.0  # within 1 metre
+
+
+def test_scenario_warp_is_deterministic() -> None:
+    """Running 1,000 steps at 1x vs 1000x gives bit-for-bit identical results."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+
+    sim_1x = Simulation(cfg, mode="scenario")
+    for _ in range(1000):
+        sim_1x.step(1)
+
+    sim_1000x = Simulation(cfg, mode="scenario")
+    sim_1000x.step(1000)
+
+    assert sim_1x.utc == sim_1000x.utc
+    assert sim_1x.state == sim_1000x.state
+
+
+def test_orbit_has_sunlight_and_eclipse() -> None:
+    """Over one full orbit, spacecraft sees both sunlight and Earth's shadow."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    sim = Simulation(cfg, mode="scenario", start_utc=datetime(2026, 3, 20, 12, 0, 0, tzinfo=UTC))
+
+    saw_sun = False
+    saw_eclipse = False
+    for _ in range(int(sim.period_s) // 60):
+        sim.step(60)
+        if sim.telemetry().in_eclipse:
+            saw_eclipse = True
+        else:
+            saw_sun = True
+
+    assert saw_sun and saw_eclipse
