@@ -8,5 +8,5 @@ check:
     uv run ruff format --check .
 
 # auto-format code
-fmt:
+format:
     uv run ruff format .
