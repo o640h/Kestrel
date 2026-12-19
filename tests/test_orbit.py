@@ -22,7 +22,7 @@ def test_circular_orbit_returns_after_one_period() -> None:
     start = circular_orbit_state(ALTITUDE_M, INCLINATION_DEG)
     period = orbital_period(R_EARTH + ALTITUDE_M)
 
-    # step in fixed 1 s increments, then take the fractional remainder to land at exact T
+    # Step in fixed 1 s increments, then take the fractional remainder to land at exact T
     whole_seconds = int(period)
     remainder = period - whole_seconds
 

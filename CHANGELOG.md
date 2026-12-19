@@ -6,6 +6,7 @@
 
 - Two-body orbital mechanics and fixed-step RK4 integrator (`world/constants.py`, `world/orbit.py`), verified for circular period and 1,000-orbit energy conservation.
 - Earth rotation (GMST) and ECI → ECEF → WGS84 geodetic conversions (`world/frames.py`), verified against `skyfield`.
+- Hand-coded Sun direction in ECI and cylindrical Earth shadow model (`world/sun.py`), verified against JPL DE421 via `skyfield`.
 
 ## 18/12/26
 
