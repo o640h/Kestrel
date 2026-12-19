@@ -19,4 +19,8 @@ uv add --dev <pkg> # add a dev/test dependency
 
 ## Running Kestrel
 
-*(Added as each component lands — `just run` once Phase 1's dashboard is ready.)*
+```bash
+just run                 # LIVE mode (locked to real UTC)
+just run-scenario        # SCENARIO mode at 100x warp (keys 1-4 change warp)
+just run-scenario 1000   # SCENARIO mode at 1000x warp
+```

@@ -9,10 +9,16 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 - **Flight Software:** C++23 autonomy, estimation, control and housekeeping over UDP
 - **Ground:** a quiet Textual terminal console with live or stale telemetry, pass bars and braille ground tracks
 
-Early in development (Phase 1: First Light).
+Phase 1 (First Light) complete; Phase 2 (The Bus) next.
 
 ```text
-docs/     project plan and design views
+world/     orbital mechanics, frames, Sun/eclipse, simulation clock
+ground/    Textual terminal console and Natural Earth braille map
+missions/  mission configuration files (sso.toml)
+tests/     physics verification against analytic answers and skyfield
+docs/      project plan, progress, commands and design views
 ```
+
+`uv sync`, then `just run` (LIVE) or `just run-scenario 100` (time warp).
 
 [Plan](docs/Kestrel.md) · [Changelog](CHANGELOG.md)

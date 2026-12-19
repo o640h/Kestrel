@@ -3,18 +3,20 @@
 Active phase only. Steps are a guide, not a rigid sequence — revisit or reorder as needed.
 Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 
-## Phase 1: First Light
+## Completed
 
-- [x] Repository setup (`docs/Kestrel.md`, `AGENTS.md`, `README.md`, `CHANGELOG.md`)
-- [x] Python project scaffolding (`pyproject.toml`, `uv`, `justfile`)
-- [x] GitHub Actions CI (`just check` + `just test`)
-- [x] Two-body orbit & fixed-step RK4 (verify period & 1,000-orbit energy drift)
-- [x] Earth rotation (GMST) & sub-satellite lat/lon/alt
-- [x] Hand-coded Sun position & cylindrical eclipse (verify against `skyfield`)
-- [x] Mission clock: LIVE (analytic jump from launch epoch) & SCENARIO (1×–1000× warp)
-- [~] Textual dashboard (quiet columns + braille ground track)
+- [x] **Phase 1: First Light** — two-body RK4, GMST + WGS84 geodetic, hand-coded Sun + eclipse (verified against `skyfield`), LIVE/SCENARIO clock, and Textual dashboard with Natural Earth braille ground track.
+
+## Phase 2: The Bus
+
+- [ ] C++23 toolchain & CMake presets (`debug` with ASan/UBSan + `release`, Catch2, `just` + CI job)
+- [ ] Single-file packet schema & code generator (C++ + Python field-by-field serialisation)
+- [ ] Lockstep UDP loop: `world` (Python) ↔ `fsw` (C++) ↔ `ground` (Python)
+- [ ] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
+- [ ] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
+- [ ] `fsw` (C++23): heater control, housekeeping telemetry with green/yellow/red limits, event log
+- [ ] Headless warm-up (~5 orbits before display) & updated `ground` telemetry + log display
 
 ## Next up
 
-- Build the Phase 1 Textual dashboard (`ground/app.py`, `ground/map.py`) with quiet columns, LIVE/SCENARIO warp controls, and braille ground track.
-- Add `just run` recipe and finish Phase 1: First Light.
+- Set up the C++23 CMake + Ninja + Clang + Catch2 skeleton in `fsw/` and add the `cpp` CI job.
