@@ -1,7 +1,7 @@
 """Phase 1 Textual dashboard for Kestrel: quiet columns and braille ground track."""
 
 import argparse
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
 
@@ -11,13 +11,10 @@ from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
 from ground.map import map_size, render_ground_track
-from world.frames import eci_to_geodetic
-from world.orbit import rk4_step
 from world.sim import MissionConfig, RunMode, Simulation, Telemetry
-from world.sun import is_in_eclipse, sun_direction_eci
 
 DEFAULT_MISSION = Path("missions/sso.toml")
-DISPLAY_HZ = 12.0
+DISPLAY_HZ = 4.0
 
 _LABEL = "#9fb0c9"
 _VALUE = "#f1f5f9"
@@ -192,42 +189,20 @@ class KestrelApp(App[None]):
 
     def _on_tick(self) -> None:
         if self.mode == "live":
-            elapsed = (datetime.now(UTC) - self.sim.utc).total_seconds()
-            whole = int(elapsed)
-            if whole > 0:
-                self.sim.step(whole)
-            frac = max(0.0, min(0.999, (datetime.now(UTC) - self.sim.utc).total_seconds()))
+            steps = int((datetime.now(UTC) - self.sim.utc).total_seconds())
+            if steps > 0:
+                self.sim.step(steps)
+                self._refresh_view()
         else:
             self._step_accum += self.warp / DISPLAY_HZ
             steps = int(self._step_accum)
             if steps > 0:
                 self._step_accum -= steps
                 self.sim.step(steps)
-            frac = self._step_accum
+                self._refresh_view()
 
-        self._refresh_view(sub_second=frac)
-
-    def _display_telemetry(self, sub_second: float) -> Telemetry:
-        """Read-only sub-second RK4 interpolation for smooth display without altering 1 s sim."""
-        if sub_second <= 1e-4:
-            return self.sim.telemetry()
-        interp_state = rk4_step(self.sim.state, sub_second)
-        interp_utc = self.sim.utc + timedelta(seconds=sub_second)
-        lat, lon, alt = eci_to_geodetic(interp_state, interp_utc)
-        sun_dir = sun_direction_eci(interp_utc)
-        return Telemetry(
-            utc=interp_utc,
-            met_s=(interp_utc - self.config.launch_epoch).total_seconds(),
-            state=interp_state,
-            lat_deg=lat,
-            lon_deg=lon,
-            alt_m=alt,
-            period_s=self.sim.period_s,
-            in_eclipse=is_in_eclipse(interp_state, sun_dir),
-        )
-
-    def _refresh_view(self, sub_second: float = 0.0) -> None:
-        tlm = self._display_telemetry(sub_second)
+    def _refresh_view(self) -> None:
+        tlm = self.sim.telemetry()
         width = max(60, self.size.width - 4)
 
         # Everything except the map, with its spacing, takes 10 rows

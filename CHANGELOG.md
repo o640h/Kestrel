@@ -5,6 +5,7 @@
 ### Added
 
 - Terrain relief on the ground track map, with dot density following elevation, plus finer 1:50m coastlines and large lakes (`ground/map.py`, `ground/data/`).
+- J2 oblateness perturbation (`j2_accel`, `gravity_accel`, `j2_nodal_precession_rate`, `orbit_raan`), 10:30 local-time starting plane (`ltan_hours` in `missions/sso.toml`), and J2 nodal drift in LIVE mode, verified against the analytic rate and a 30-day sun-synchronous run.
 
 ### Changed
 

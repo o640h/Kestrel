@@ -15,7 +15,7 @@ def sun_direction_eci(dt: datetime) -> tuple[float, float, float]:
     """
     d = days_since_j2000(dt)
 
-    # Mean longitude (L) & mean anomaly (g) of the Sun, in radians
+    # Mean longitude (L, deg) & mean anomaly (g, rad) of the Sun
     mean_lon_deg = (280.460 + 0.9856474 * d) % 360.0
     mean_anom = math.radians((357.528 + 0.9856003 * d) % 360.0)
 

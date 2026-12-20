@@ -1,6 +1,7 @@
 name = "kestrel"
-launch_epoch = "2026-01-01T00:00:00Z"
+launch_epoch = "2026-12-18T22:15:00Z"
 
 [orbit]
 altitude_km = 525.0
 inclination_deg = 97.5
+ltan_hours = 10.5

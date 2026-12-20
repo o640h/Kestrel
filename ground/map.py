@@ -17,7 +17,7 @@ from typing import NamedTuple
 from rich.text import Text
 
 from world.frames import eci_to_ecef, eci_to_geodetic, gmst_rad
-from world.orbit import State, rk4_step
+from world.orbit import State, gravity_accel, rk4_step
 from world.sun import is_in_eclipse, sun_direction_eci
 
 type Ring = list[list[float]]
@@ -220,7 +220,7 @@ def sample_ground_track(state: State, utc: datetime, period_s: float) -> list[Tr
     drawn line stays put between frames instead of shimmering as Kestrel moves.
     """
     grid_utc = datetime.fromtimestamp(utc.timestamp() // _TRACK_STEP_S * _TRACK_STEP_S, tz=UTC)
-    grid_state = rk4_step(state, (grid_utc - utc).total_seconds())
+    grid_state = rk4_step(state, (grid_utc - utc).total_seconds(), accel_fn=gravity_accel)
 
     def point(at: State, when: datetime) -> TrackPoint:
         lat, lon, _ = eci_to_geodetic(at, when)
@@ -230,7 +230,7 @@ def sample_ground_track(state: State, utc: datetime, period_s: float) -> list[Tr
     def walk(direction: int) -> Iterator[TrackPoint]:
         cur = grid_state
         for i in range(1, int(0.5 * period_s // _TRACK_STEP_S) + 1):
-            cur = rk4_step(cur, float(direction * _TRACK_STEP_S))
+            cur = rk4_step(cur, float(direction * _TRACK_STEP_S), accel_fn=gravity_accel)
             yield point(cur, grid_utc + timedelta(seconds=direction * i * _TRACK_STEP_S))
 
     past = [*reversed(list(walk(-1))), point(grid_state, grid_utc)]

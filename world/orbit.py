@@ -1,10 +1,10 @@
-"""Two-body orbital mechanics & fixed-step RK4 integration (ECI frame)."""
+"""Orbital mechanics (two-body + J2) & fixed-step RK4 integration (ECI frame)."""
 
 import math
 from collections.abc import Callable
 from typing import NamedTuple
 
-from world.constants import MU_EARTH, R_EARTH
+from world.constants import J2_EARTH, MU_EARTH, R_EARTH
 
 type AccelFn = Callable[[float, float, float], tuple[float, float, float]]
 
@@ -27,6 +27,26 @@ def two_body_accel(x: float, y: float, z: float) -> tuple[float, float, float]:
     return (factor * x, factor * y, factor * z)
 
 
+def j2_accel(x: float, y: float, z: float) -> tuple[float, float, float]:
+    """J2 perturbation acceleration from Earth's equatorial bulge (m/s^2)."""
+    r_sq = x * x + y * y + z * z
+    r = math.sqrt(r_sq)
+    z_factor = 5.0 * (z * z) / r_sq
+    coeff = -1.5 * J2_EARTH * MU_EARTH * (R_EARTH * R_EARTH) / (r_sq * r_sq * r)
+    return (
+        coeff * x * (1.0 - z_factor),
+        coeff * y * (1.0 - z_factor),
+        coeff * z * (3.0 - z_factor),
+    )
+
+
+def gravity_accel(x: float, y: float, z: float) -> tuple[float, float, float]:
+    """Combined two-body + J2 gravitational acceleration (m/s^2)."""
+    ax0, ay0, az0 = two_body_accel(x, y, z)
+    ax1, ay1, az1 = j2_accel(x, y, z)
+    return (ax0 + ax1, ay0 + ay1, az0 + az1)
+
+
 def specific_energy(state: State) -> float:
     """Specific orbital energy eps = v^2 / 2 - mu / r (J/kg)."""
     r = math.sqrt(state.x * state.x + state.y * state.y + state.z * state.z)
@@ -39,10 +59,25 @@ def orbital_period(semi_major_axis: float) -> float:
     return 2.0 * math.pi * math.sqrt(semi_major_axis**3 / MU_EARTH)
 
 
+def j2_nodal_precession_rate(semi_major_axis: float, inclination_deg: float) -> float:
+    """Analytic secular J2 nodal precession rate d(RAAN)/dt (rad/s)."""
+    n = 2.0 * math.pi / orbital_period(semi_major_axis)
+    inc = math.radians(inclination_deg)
+    return -1.5 * n * J2_EARTH * ((R_EARTH / semi_major_axis) ** 2) * math.cos(inc)
+
+
+def orbit_raan(state: State) -> float:
+    """Instantaneous Right Ascension of the Ascending Node in [0, 2*pi) from h = cross(r, v)."""
+    hx = state.y * state.vz - state.z * state.vy
+    hy = state.z * state.vx - state.x * state.vz
+    # Node vector n = cross(z_hat, h) = (-hy, hx, 0) points toward the ascending node
+    return math.atan2(hx, -hy) % (2.0 * math.pi)
+
+
 def circular_orbit_state(
-    altitude_m: float, inclination_deg: float, arg_lat_rad: float = 0.0
+    altitude_m: float, inclination_deg: float, arg_lat_rad: float = 0.0, raan_rad: float = 0.0
 ) -> State:
-    """Initial ECI state for a circular orbit at arugment of latitude u."""
+    """ECI state for a circular orbit at argument of latitude u and RAAN Omega (rad)."""
     r = R_EARTH + altitude_m
     v = math.sqrt(MU_EARTH / r)
     inc = math.radians(inclination_deg)
@@ -51,14 +86,25 @@ def circular_orbit_state(
     sin_u = math.sin(arg_lat_rad)
     cos_i = math.cos(inc)
     sin_i = math.sin(inc)
+    cos_o = math.cos(raan_rad)
+    sin_o = math.sin(raan_rad)
 
+    # Position & velocity in the unrotated (RAAN = 0) orbit frame
+    x0 = r * cos_u
+    y0 = r * sin_u * cos_i
+    z0 = r * sin_u * sin_i
+    vx0 = -v * sin_u
+    vy0 = v * cos_u * cos_i
+    vz0 = v * cos_u * sin_i
+
+    # Rotate around +z by RAAN
     return State(
-        x=r * cos_u,
-        y=r * sin_u * cos_i,
-        z=r * sin_u * sin_i,
-        vx=-v * sin_u,
-        vy=v * cos_u * cos_i,
-        vz=v * cos_u * sin_i,
+        x=cos_o * x0 - sin_o * y0,
+        y=sin_o * x0 + cos_o * y0,
+        z=z0,
+        vx=cos_o * vx0 - sin_o * vy0,
+        vy=sin_o * vx0 + cos_o * vy0,
+        vz=vz0,
     )
 
 
@@ -81,7 +127,7 @@ def _add_scaled(state: State, deriv: State, scale: float) -> State:
 
 
 def rk4_step(state: State, dt: float, accel_fn: AccelFn = two_body_accel) -> State:
-    """Advance state by a fixed timestamp dt (s) using 4th-order Runge-Kutta."""
+    """Advance state by a fixed timestep dt (s) using 4th-order Runge-Kutta."""
     half_dt = 0.5 * dt
 
     k1 = _deriv(state, accel_fn)
