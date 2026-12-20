@@ -10,7 +10,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
-from ground.map import render_ground_track
+from ground.map import map_size, render_ground_track
 from world.frames import eci_to_geodetic
 from world.orbit import rk4_step
 from world.sim import MissionConfig, RunMode, Simulation, Telemetry
@@ -113,6 +113,7 @@ class KestrelApp(App[None]):
     Screen {
         background: ansi_default;
         padding: 1 2;
+        overflow: hidden;
     }
     Static {
         background: ansi_default;
@@ -160,6 +161,7 @@ class KestrelApp(App[None]):
         self.warp = 1 if mode == "live" else warp
         self.sim = Simulation(config, mode=mode)
         self._step_accum = 0.0
+        self._shown_map: Text | None = None
 
     def compose(self) -> ComposeResult:
         yield Static(id="header")
@@ -228,27 +230,27 @@ class KestrelApp(App[None]):
         tlm = self._display_telemetry(sub_second)
         width = max(60, self.size.width - 4)
 
-        # Compact 2:1 world map (4:1 in character cells), spanning the pane cleanly
-        avail_rows = max(12, self.size.height - 9)
-        map_cols = min(width, avail_rows * 4, 108)
-        map_rows = max(12, map_cols // 4)
+        # Everything except the map, with its spacing, takes 10 rows
+        map_cols, map_rows = map_size(width, max(12, self.size.height - 10))
 
         self.query_one("#header", Static).update(
             _format_header(self.config.name, self.mode, self.warp, tlm, map_cols)
         )
         self.query_one("#telemetry", Static).update(_format_telemetry(tlm, map_cols))
 
-        self.query_one("#map", Static).update(
-            render_ground_track(
-                tlm.state,
-                tlm.utc,
-                tlm.lat_deg,
-                tlm.lon_deg,
-                tlm.period_s,
-                cols=map_cols,
-                rows=map_rows,
-            )
+        # In LIVE the map only changes every few seconds, so skip the redraw when it is identical
+        world_map = render_ground_track(
+            tlm.state,
+            tlm.utc,
+            tlm.lat_deg,
+            tlm.lon_deg,
+            tlm.period_s,
+            cols=map_cols,
+            rows=map_rows,
         )
+        if world_map != self._shown_map:
+            self.query_one("#map", Static).update(world_map)
+            self._shown_map = world_map
 
         if self.mode == "live":
             keys = "m  scenario    q  quit"

@@ -59,19 +59,20 @@ A satellite that exists, live in the terminal. One Python process; fsw arrives i
 - Mission clock: LIVE (placed at real UTC from the launch epoch) or SCENARIO (fixed start, time warp).
 - Hand-coded Sun position, cylindrical eclipse.
 - Textual dashboard: UTC and mission elapsed time, lat/lon/alt, sunlit or eclipse, ASCII ground track.
-- [ ] **Done when:** the period matches $2\pi\sqrt{a^3/\mu}$, energy drift over 1,000 orbits is within tolerance, the Sun position matches `skyfield`, a SCENARIO runs smoothly at 1× and 1000×, and restarting LIVE puts Kestrel consistently further along the same orbit.
+- [x] **Done when:** the period matches $2\pi\sqrt{a^3/\mu}$, energy drift over 1,000 orbits is within tolerance, the Sun position matches `skyfield`, a SCENARIO runs smoothly at 1× and 1000×, and restarting LIVE puts Kestrel consistently further along the same orbit.
 
 ### Phase 2: The Bus
 
 The housekeeping a real bus reports, with the first real flight software.
 
+- J2 and sun-synchronous behaviour at 525 km, first, because power and thermal depend on realistic eclipses.
 - Split into world (Python), fsw (C++) and ground (Python) processes over UDP, with world as the master clock, in lockstep with fsw. The link is always up until Phase 3.
 - Packets defined in one file, which generates the C++ and Python code. Serialised field by field, never as raw C++ structs.
 - world: arrays (Sun angle), battery state of charge, loads, and thermal (one node first, then bus, battery, panels and propellant tank).
 - fsw: heater control, housekeeping telemetry with green/yellow/red limits, and an event log.
 - ground: displays the telemetry and the log.
 - Warm-up: run ~5 orbits headless before display, so battery and temperatures start mid-cycle.
-- [ ] **Done when:** energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between C++ and Python, and the same scenario gives identical runs.
+- [ ] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between C++ and Python, and the same scenario gives identical runs.
 
 ### Phase 3: Talking to It
 
@@ -90,12 +91,11 @@ Becomes an ops console.
 
 The orbit behaves like a real one.
 
-- J2 and sun-synchronous behaviour at 525 km.
 - Atmosphere: exponential bands first, then F10.7 and Ap inputs. Valid from ~150 to ~1,000 km, so a later VLEO branch needs no new model.
 - Drag from the plate geometry, and slow unpowered decay.
 - Synthetic space weather, `TRIGGER_STORM` from ground.
 - fsw onboard propagator in C++.
-- [ ] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, density follows `pymsis` from 200 to 600 km, unpowered decay matches a published lifetime estimate, and fsw's propagator matches world's back-to-back under the same force model.
+- [ ] **Done when:** density follows `pymsis` from 200 to 600 km, unpowered decay matches a published lifetime estimate, and fsw's propagator matches world's back-to-back under the same force model.
 
 ### Phase 5: Propulsion and Propellant
 
@@ -244,9 +244,9 @@ kestrel   hold · eclipse                                 14:32:07 utc
 - **Layout:** a header line (name, mode, sunlit or eclipse, UTC), the event log at the bottom, one line per event.
 - **Screens switched by key:** overview, power and thermal, orbit and ground track, propulsion, commands, log.
 - **Graphics in braille, no globe:**
-  - The track screen is a flat world map drawn in braille dots: coastlines, the past and next orbit, coverage circles, and a soft day/night shade.
+  - The track screen is a flat world map drawn in braille dots: coastlines, terrain relief, half an orbit behind and half ahead, coverage circles, and a soft day/night shade.
   - The attitude view (Phase 7) is a monochrome hidden-line drawing of the plate model, also in braille: project the plates, record which face is visible at each dot, and draw where neighbouring dots show different faces.
-  - Dependencies: `textual`, Natural Earth's public-domain 1:110m land outlines (`ne_110m_land`, data only), and optionally Pillow to fill the polygons for the map and the visible-face grid.
+  - Dependencies: `textual`, Natural Earth's public-domain 1:50m land and lake outlines and a 0.5° elevation grid from the Terrain Tiles open dataset (both data only), and optionally Pillow for the visible-face grid.
 
 ---
 

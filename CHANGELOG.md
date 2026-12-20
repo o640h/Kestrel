@@ -1,5 +1,21 @@
 # Changelog
 
+## 20/12/26
+
+### Added
+
+- Terrain relief on the ground track map, with dot density following elevation, plus finer 1:50m coastlines and large lakes (`ground/map.py`, `ground/data/`).
+
+### Changed
+
+- Orbit line fades with age behind Kestrel, is dotted ahead, and is tinted in Earth's shadow.
+- Map scales to fill the terminal.
+- J2 moved from Phase 4 to the start of Phase 2, so that power and thermal see realistic eclipses.
+
+### Fixed
+
+- Key hints sat one row below the visible screen, and a scrollbar could make the map wrap.
+
 ## 19/12/26
 
 ### Added
