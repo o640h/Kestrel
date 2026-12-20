@@ -29,8 +29,8 @@ _DOT_BITS = (
 # Twilight indigo-slate land (night -> day) + warm champagne-gold orbit track
 _COAST_SHADES = ("#475275", "#5a6891", "#6f80ad", "#889ac7", "#a5b6e0")
 _FILL_SHADES = ("#343c57", "#434e70", "#54628a", "#6778a3", "#7e90bd")
-_TRACK_NEXT = "#f6c177"
-_TRACK_PAST = "#7d6c5d"
+_TRACK_PAST = "#f6c177"
+_TRACK_NEXT = "#7d6c5d"
 _SAT_MARKER = "bold #fff7ed"
 
 
@@ -241,10 +241,10 @@ def render_ground_track(
 
             if sat_bits:
                 out.append(chr(0x2800 + sat_bits), style=_SAT_MARKER)
-            elif next_bits:
-                out.append(chr(0x2800 + next_bits), style=_TRACK_NEXT)
             elif past_bits:
                 out.append(chr(0x2800 + past_bits), style=_TRACK_PAST)
+            elif next_bits:
+                out.append(chr(0x2800 + next_bits), style=_TRACK_NEXT)
             elif coast_bits:
                 idx = _shade_index(c, r, cols, rows, sun_ecef)
                 out.append(chr(0x2800 + (coast_bits | fill_bits)), style=_COAST_SHADES[idx])
