@@ -21,7 +21,8 @@ def test_live_restart_consistency() -> None:
     t0 = datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC)
 
     # Run continuously for 5 mins with RK4
-    continuous = Simulation(cfg, mode="live", start_utc=t0 + timedelta(seconds=300))
+    continuous = Simulation(cfg, mode="live", start_utc=t0)
+    continuous.step(300)
 
     # Fresh LIVE start 5 mins later
     restarted = Simulation(cfg, mode="live", start_utc=t0 + timedelta(seconds=300))
