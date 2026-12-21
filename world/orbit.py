@@ -66,6 +66,14 @@ def j2_nodal_precession_rate(semi_major_axis: float, inclination_deg: float) -> 
     return -1.5 * n * J2_EARTH * ((R_EARTH / semi_major_axis) ** 2) * math.cos(inc)
 
 
+def j2_arg_lat_rate(semi_major_axis: float, inclination_deg: float) -> float:
+    """Mean rate of the argument of latitude for a circular orbit under J2 (rad/s)."""
+    n = 2.0 * math.pi / orbital_period(semi_major_axis)
+    cos_i = math.cos(math.radians(inclination_deg))
+    k = 1.5 * J2_EARTH * (R_EARTH / semi_major_axis) ** 2
+    return n * (1.0 + k * (4.0 * cos_i * cos_i - 1.0))
+
+
 def orbit_raan(state: State) -> float:
     """Instantaneous Right Ascension of the Ascending Node in [0, 2*pi) from h = cross(r, v)."""
     hx = state.y * state.vz - state.z * state.vy
@@ -105,6 +113,48 @@ def circular_orbit_state(
         vx=cos_o * vx0 - sin_o * vy0,
         vy=sin_o * vx0 + cos_o * vy0,
         vz=vz0,
+    )
+
+
+def j2_circular_orbit_state(
+    altitude_m: float, inclination_deg: float, arg_lat_rad: float = 0.0, raan_rad: float = 0.0
+) -> State:
+    """ECI state for a mean circular orbit under J2 (first_order short-period terms)."""
+    a = R_EARTH + altitude_m
+    v = math.sqrt(MU_EARTH / a)
+    inc = math.radians(inclination_deg)
+    cos_i, sin_i = math.cos(inc), math.sin(inc)
+    sin_2u, cos_2u = math.sin(2.0 * arg_lat_rad), math.cos(2.0 * arg_lat_rad)
+    g = J2_EARTH * (R_EARTH / a) ** 2
+    bulge = 3.0 * cos_i * cos_i - 1.0
+
+    # Mean -> osculating: radius, angles, then radial & along-track velocity
+    r = a * (1.0 - 0.75 * g * bulge + 0.25 * g * sin_i * sin_i * cos_2u)
+    u = arg_lat_rad - 0.125 * g * (7.0 * cos_i * cos_i - 1.0) * sin_2u
+    raan = raan_rad + 0.75 * g * cos_i * sin_2u
+    inc += 0.75 * g * cos_i * sin_i * cos_2u
+    v_radial = -0.5 * g * v * sin_i * sin_i * sin_2u
+    v_along = v * (1.0 + 0.5 * g * (sin_i * sin_i * cos_2u + 1.5 * bulge))
+
+    cos_u, sin_u = math.cos(u), math.sin(u)
+    cos_o, sin_o = math.cos(raan), math.sin(raan)
+    cos_i, sin_i = math.cos(inc), math.sin(inc)
+
+    # Unit vectors in ECI: outward (r) & along-track (t)
+    rx = cos_o * cos_u - sin_o * sin_u * cos_i
+    ry = sin_o * cos_u + cos_o * sin_u * cos_i
+    rz = sin_u * sin_i
+    tx = -cos_o * sin_u - sin_o * cos_u * cos_i
+    ty = -sin_o * sin_u + cos_o * cos_u * cos_i
+    tz = cos_u * sin_i
+
+    return State(
+        x=r * rx,
+        y=r * ry,
+        z=r * rz,
+        vx=v_radial * rx + v_along * tx,
+        vy=v_radial * ry + v_along * ty,
+        vz=v_radial * rz + v_along * tz,
     )
 
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## 21/12/26
+
+### Added
+
+- J2 mean-element starting state and along-track rate (`j2_circular_orbit_state`, `j2_arg_lat_rate`), with a test that a LIVE restart matches a continuous run over a day.
+
+### Changed
+
+- `launch_epoch` is now `insertion_epoch`, the moment Kestrel crosses the equator northbound in its operating orbit, set to 07:56 UTC to suit a Vandenberg launch.
+- `altitude_km` now sets the mean orbit size rather than the exact starting height.
+- `rk4_step` requires an explicit force model, so J2 can't be dropped by accident.
+
+### Fixed
+
+- LIVE restarts drifted from a continuous run by about 490 km a day; now under 2 km.
+- The 10:30 crossing is defined by the mean Sun rather than the true Sun, which had set the plane about 3 minutes off.
+- The pole latitude test had a tolerance so wide that it could never fail.
+
 ## 20/12/26
 
 ### Added

@@ -65,3 +65,15 @@ def test_orbit_has_sunlight_and_eclipse() -> None:
             saw_sun = True
 
     assert saw_sun and saw_eclipse
+
+
+def test_live_restart_matches_continuous_run_over_a_day() -> None:
+    """A LIVE restart a day later lands within 5 km, wherever the run began."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    t0 = datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC)
+    for offset_s in (0, 700, 1400):
+        start = t0 + timedelta(seconds=offset_s)
+        continuous = Simulation(cfg, mode="live", start_utc=start)
+        continuous.step(86_400)
+        restarted = Simulation(cfg, mode="live", start_utc=start + timedelta(days=1))
+        assert math.dist(continuous.state[:3], restarted.state[:3]) < 5_000.0

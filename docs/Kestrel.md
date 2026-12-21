@@ -56,7 +56,7 @@ Until Phase 7, pointing is assumed perfect: Kestrel points wherever its mode say
 A satellite that exists, live in the terminal. One Python process; fsw arrives in Phase 2.
 
 - Two-body RK4 with a fixed step.
-- Mission clock: LIVE (placed at real UTC from the launch epoch) or SCENARIO (fixed start, time warp).
+- Mission clock: LIVE (placed at real UTC from the insertion epoch) or SCENARIO (fixed start, time warp).
 - Hand-coded Sun position, cylindrical eclipse.
 - Textual dashboard: UTC and mission elapsed time, lat/lon/alt, sunlit or eclipse, ASCII ground track.
 - [x] **Done when:** the period matches $2\pi\sqrt{a^3/\mu}$, energy drift over 1,000 orbits is within tolerance, the Sun position matches `skyfield`, a SCENARIO runs smoothly at 1× and 1000×, and restarting LIVE puts Kestrel consistently further along the same orbit.
@@ -184,11 +184,11 @@ Starting the app should feel like reconnecting to a satellite that never stopped
 | LIVE | Locked to real UTC | 1× only | The persistent mission |
 | SCENARIO | Fixed start and seed | 10×–1000×, or headless | Tests, reproducible bugs, what-ifs |
 
-- **Launch epoch:** the mission file holds a launch date and initial orbital elements. Kestrel has "been flying" since then.
+- **Insertion epoch:** the mission file holds the moment Kestrel enters its operating orbit, crossing the equator northbound, along with its mean orbital elements. Kestrel has "been flying" since then.
 - **First start, jump to now:**
   - Advance the orbital elements analytically using J2's steady drift rates (two-body only in Phase 1).
   - Assume altitude was held in its band.
-  - Estimate propellant from days since launch × average usage.
+  - Estimate propellant from days since insertion × average usage.
   - This is instant, and consistent: restart five minutes later and Kestrel is five minutes further along the same orbit.
 - **Warm-up:** run ~5 orbits headless before showing anything, so battery and temperatures are already mid-cycle. Connect during eclipse and the battery is already discharging.
 - **Snapshot on exit, catch-up on start:**
@@ -433,7 +433,7 @@ ground  <-UDP->  world  <-UDP->  fsw
 - **fsw** sees only sensor readings (with noise, bias and failures) and sends only actuator commands. It has to *estimate* its state, and it can be wrong.
 - **ground** is a Textual terminal app: pass bar, live or stale telemetry, stored-data dumps, a command queue with responses, plots (altitude, battery, propellant), and a ground-track map.
 - **Languages:** world and ground are Python, fsw is C++23, over POSIX UDP sockets.
-- **Runs:** a SCENARIO starts from a file (start time, initial orbit, solar activity, propellant load, random seed). LIVE starts from the launch epoch and the last snapshot.
+- **Runs:** a SCENARIO starts from a file (start time, initial orbit, solar activity, propellant load, random seed). LIVE starts from the insertion epoch and the last snapshot.
 - **Tides and clouds** are synthetic: per-site tides from two harmonics (M2 at 12.42 h, S2 at 12.00 h) for a realistic spring–neap cycle, and per-site weather as a persistent random process.
 
 ### Modes
