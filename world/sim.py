@@ -15,7 +15,7 @@ from world.orbit import (
     orbital_period,
     rk4_step,
 )
-from world.sun import is_in_eclipse, sun_direction_eci
+from world.sun import is_in_eclipse, mean_sun_ra, sun_direction_eci
 
 type RunMode = Literal["live", "scenario"]
 
@@ -60,8 +60,7 @@ class Telemetry(NamedTuple):
 
 def raan_for_ltan(dt: datetime, ltan_hours: float) -> float:
     """RAAN (rad) that places the ascending node at 'ltan_hours' local solar time."""
-    sx, sy, _ = sun_direction_eci(dt)
-    sun_ra = math.atan2(sy, sx)
+    sun_ra = mean_sun_ra(dt)
     offset = math.radians((ltan_hours - 12.0) * 15.0)
     return (sun_ra + offset) % (2.0 * math.pi)
 

@@ -11,7 +11,7 @@ from world.orbit import (
     rk4_step,
 )
 from world.sim import MissionConfig, Simulation
-from world.sun import sun_direction_eci
+from world.sun import mean_sun_ra
 
 SSO_MISSION = Path("missions/sso.toml")
 
@@ -55,15 +55,13 @@ def test_sso_hold_1030_crossing_over_30_days() -> None:
         state = rk4_step(state, dt, accel_fn=gravity_accel)
 
     end_utc = sim.utc + timedelta(seconds=total_s)
-    sx, sy, _ = sun_direction_eci(end_utc)
-    sun_ra = math.atan2(sy, sx)
+    sun_ra = mean_sun_ra(end_utc)
 
     diff_deg = math.degrees(_signed_angle_diff(orbit_raan(state), sun_ra))
     ltan_hours = (12.0 + diff_deg / 15.0) % 24.0
 
-    # Without J2 this drifts by ~2 hours in 30 days; with J2 it stays within ~15 min
-    # (Equation of Time shifts the true Sun by up to ~15 min over a year)
-    assert abs(ltan_hours - cfg.ltan_hours) < 0.25
+    # Without J2 this drifts by ~2 hours in 30 days; with J2 it stays within 1 min
+    assert abs(ltan_hours - cfg.ltan_hours) < 1.0 / 60.0
 
 
 def test_live_december_solstice_has_eclipses() -> None:

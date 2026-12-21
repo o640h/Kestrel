@@ -49,3 +49,8 @@ def is_in_eclipse(state: State, sun_dir: tuple[float, float, float]) -> bool:
     r_sq = state.x * state.x + state.y * state.y + state.z * state.z
     perp_sq = r_sq - proj * proj
     return perp_sq < R_EARTH * R_EARTH
+
+
+def mean_sun_ra(dt: datetime) -> float:
+    """Right ascension (rad) of the mean Sun, which defines mean local solar time."""
+    return math.radians((280.460 + 0.9856474 * days_since_j2000(dt)) % 360.0)
