@@ -126,7 +126,7 @@ def _add_scaled(state: State, deriv: State, scale: float) -> State:
     )
 
 
-def rk4_step(state: State, dt: float, accel_fn: AccelFn = two_body_accel) -> State:
+def rk4_step(state: State, dt: float, accel_fn: AccelFn) -> State:
     """Advance state by a fixed timestep dt (s) using 4th-order Runge-Kutta."""
     half_dt = 0.5 * dt
 

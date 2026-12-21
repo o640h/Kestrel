@@ -34,7 +34,7 @@ def test_geodetic_equator_and_north_pole() -> None:
 
     r_polar = R_EARTH * (1.0 - WGS84_F)
     lat_np, _, alt_np = ecef_to_geodetic(0.0, 0.0, r_polar)
-    assert lat_np == pytest.approx(90.0, abs=1e9)
+    assert lat_np == pytest.approx(90.0, abs=1e-9)
     assert alt_np == pytest.approx(0.0, abs=1e-6)
 
 

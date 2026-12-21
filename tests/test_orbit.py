@@ -3,7 +3,13 @@ import math
 import pytest
 
 from world.constants import MU_EARTH, R_EARTH
-from world.orbit import circular_orbit_state, orbital_period, rk4_step, specific_energy
+from world.orbit import (
+    circular_orbit_state,
+    orbital_period,
+    rk4_step,
+    specific_energy,
+    two_body_accel,
+)
 
 ALTITUDE_M = 525_000.0
 INCLINATION_DEG = 97.5
@@ -28,8 +34,8 @@ def test_circular_orbit_returns_after_one_period() -> None:
 
     state = start
     for _ in range(whole_seconds):
-        state = rk4_step(state, 1.0)
-    state = rk4_step(state, remainder)
+        state = rk4_step(state, 1.0, two_body_accel)
+    state = rk4_step(state, remainder, two_body_accel)
 
     pos_error = math.sqrt(
         (state.x - start.x) ** 2 + (state.y - start.y) ** 2 + (state.z - start.z) ** 2
@@ -50,7 +56,7 @@ def test_energy_drift_over_1000_orbits() -> None:
     # stricter test of RK4's stability since error scales as dt^4.
     dt = 10.0
     for _ in range(int(total_steps / dt)):
-        state = rk4_step(state, dt)
+        state = rk4_step(state, dt, two_body_accel)
 
     rel_drift = abs(specific_energy(state) - e0) / abs(e0)
     assert rel_drift < 1e-7

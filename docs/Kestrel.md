@@ -391,10 +391,6 @@ $$\mathbf F_i = -\tfrac12 \rho v^2 C_D A_i (\hat n_i\cdot\hat u)\,\hat u, \qquad
 
 **Design: flat wing.** One thin lifting-body plate whose whole top surface is solar array. One design for every orbit; only the mission file changes between SSO and VLEO.
 
-![Kestrel, 3D view](kestrel-iso.png)
-
-![Kestrel, top, front and side views](kestrel-views.png)
-
 - **Body:** a flat duct 1.2 m long × 0.7 m wide × 0.17 m thick, with a thin spine along the top. The front is a grille: a radiator and sensor bay at 525 km, and a real intake in the air-breathing branch.
 - **Wings:** fixed, flush with the top deck, 2.0 m span. Leading edges swept back from the duct's front corners to the tips, with triangular fairings underneath. They fold down for launch and deploy once, during commissioning.
 - **Cells:** the whole top deck, ~1.9 m² of cells, ~530 W when facing the Sun.
@@ -410,7 +406,7 @@ $$\mathbf F_i = -\tfrac12 \rho v^2 C_D A_i (\hat n_i\cdot\hat u)\,\hat u, \qquad
   - Edge-on frontal area is ~0.25 m². Pitched nose-up, the flow meets the whole ~2.1 m² deck, about 9× the drag, which makes differential drag very effective.
   - For aerodynamic stability, keep heavy equipment forward so the centre of mass sits ahead of the centre of pressure. Check by tilting a few degrees and confirming the torque pushes back.
 
-**A small geometry viewer** renders the plate file in 3D (orthographic projection, faces sorted back to front, shaded by a light direction). The images above come from that kind of renderer, reading the same plates the physics uses.
+**A small geometry viewer** renders the plate file in 3D (orthographic projection, faces sorted back to front, shaded by a light direction). It reads the same plates the physics uses.
 
 ### Spacecraft Strawman
 
