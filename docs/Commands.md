@@ -4,14 +4,22 @@
 
 ```bash
 uv sync --locked   # verify uv.lock matches pyproject.toml
-just check         # lint and format check (ruff)
-just test          # run the test suite (pytest)
+just check         # lint and format check (ruff + clang-format)
+just test          # run Python (pytest) and C++ (Catch2 + ASan/UBSan) tests
+```
+
+## Individual suites & builds
+
+```bash
+just test-py       # Python tests only
+just test-cpp      # C++ tests only (Debug + ASan/UBSan)
+just build-fsw     # build fsw (default: debug; or: just build-fsw release)
 ```
 
 ## Formatting & dependencies
 
 ```bash
-just format        # auto-format Python files
+just format        # auto-format Python and C++ files
 uv sync            # install / update .venv from pyproject.toml
 uv add <pkg>       # add a runtime dependency
 uv add --dev <pkg> # add a dev/test dependency

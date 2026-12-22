@@ -1,5 +1,11 @@
 # Changelog
 
+## 22/12/26
+
+### Added
+
+- C++23 flight software build setup (`CMakeLists.txt`, `CMakePresets.json`, `.clang-format`, `.clangd`) with Clang, Ninja, ASan/UBSan, Catch2 tests, `just` recipes, and a parallel `C++` GitHub Actions CI job.
+
 ## 21/12/26
 
 ### Added

@@ -1,20 +1,40 @@
-# run the test suite
-test:
+# Run all tests (Python + C++)
+test: test-py test-cpp
+
+# Run Python tests
+test-py:
     uv run pytest
 
-# launch Kestrel in LIVE mode (real UTC)
+# Build and run C++ flight software tests (Debug + ASan/UBSan)
+test-cpp: build-fsw
+    ctest --preset debug
+
+# Configure (if needed) and build C++ flight software
+build-fsw preset="debug":
+    if [ ! -f build/{{preset}}/build.ninja ]; then cmake --preset {{preset}}; fi
+    cmake --build --preset {{preset}}
+
+# Launch Kestrel in LIVE mode (real UTC)
 run:
     uv run python -m ground.app --mode live
 
-# launch Kestrel in SCENARIO mode (time warp)
+# Launch Kestrel in SCENARIO mode (time warp)
 run-scenario warp="100":
     uv run python -m ground.app --mode scenario --warp {{warp}}
 
-# lint & format check
-check:
+# Lint & format check (Python + C++)
+check: check-py check-cpp
+
+# Lint & format check (Python)
+check-py:
     uv run ruff check .
     uv run ruff format --check .
 
-# auto-format code
+# Format check (C++)
+check-cpp:
+    find fsw -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
+
+# Auto-format all Python and C++ files
 format:
     uv run ruff format .
+    find fsw -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +

@@ -25,7 +25,32 @@ jobs:
         run: uv sync --locked
 
       - name: lint & format check
-        run: just check
+        run: just check-py
 
       - name: run tests
-        run: just test
+        run: just test-py
+
+  cpp:
+    name: C++
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang clang-format ninja-build
+
+      - name: install just
+        uses: extractions/setup-just@v3
+
+      - name: cache FetchContent deps
+        uses: actions/cache@v4
+        with:
+          path: build/debug/_deps
+          key: catch2-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: format check
+        run: just check-cpp
+
+      - name: build & test
+        run: just test-cpp
