@@ -14,6 +14,10 @@ build-fsw preset="debug":
     if [ ! -f build/{{preset}}/build.ninja ]; then cmake --preset {{preset}}; fi
     cmake --build --preset {{preset}}
 
+# Regenerate Python & C++ packet codecs from protocol/packets.toml
+gen-protocol:
+    uv run python protocol/generate.py
+
 # Launch Kestrel in LIVE mode (real UTC)
 run:
     uv run python -m ground.app --mode live
@@ -27,6 +31,7 @@ check: check-py check-cpp
 
 # Lint & format check (Python)
 check-py:
+    uv run python protocol/generate.py --check
     uv run ruff check .
     uv run ruff format --check .
 

@@ -14,8 +14,8 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
   - [x] Starting orbital plane set from a 10:30 local-time equator crossing in the mission file
   - [x] LIVE start includes the J2 drift since launch, so a restart still matches a continuous run
 - [x] C++23 toolchain & CMake presets (`debug` with ASan/UBSan + `release`, Catch2, `just` + CI job)
-- [~] Single-file packet schema & code generator (C++ + Python field-by-field serialisation)
-- [ ] Lockstep UDP loop: `world` (Python) ↔ `fsw` (C++) ↔ `ground` (Python)
+- [x] Single-file packet schema & code generator (C++ + Python field-by-field serialisation)
+- [~] Lockstep UDP loop: `world` (Python) ↔ `fsw` (C++) ↔ `ground` (Python)
 - [ ] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
 - [ ] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
 - [ ] `fsw` (C++23): heater control, housekeeping telemetry with green/yellow/red limits, event log
@@ -23,5 +23,5 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 
 ## Next up
 
-- Design the single-file packet schema & C++/Python code generator (`protocol/`).
-- Wire up the lockstep UDP loop (`world` ↔ `fsw` ↔ `ground`).
+- Wire up the lockstep UDP loop (`world` ↔ `fsw` ↔ `ground`) with a cross-process Python ↔ C++ round-trip test.
+- Implement power & thermal models in `world` and heater/limit control in `fsw`.

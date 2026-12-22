@@ -1,0 +1,54 @@
+version = 1
+
+# Supported field types: u8, u16, u32, u64, f64 (all big-endian on the wire)
+
+[packets.SensorTick]
+id = 1
+doc = "world -> fsw: hardware sensor readings for one 1-second tick"
+fields = [
+    ["tick", "u64"],
+    ["utc_s", "f64"],
+    ["lat_deg", "f64"],
+    ["lon_deg", "f64"],
+    ["alt_m", "f64"],
+    ["array_power_w", "f64"],
+    ["battery_soc", "f64"],
+    ["load_power_w", "f64"],
+    ["bus_temp_c", "f64"],
+    ["battery_temp_c", "f64"],
+    ["panel_temp_c", "f64"],
+    ["tank_temp_c", "f64"],
+]
+
+[packets.ActuatorCmd]
+id = 2
+doc = "fsw -> world: actuator commands replying to SensorTick (lockstep)"
+fields = [
+    ["tick", "u64"],
+    ["battery_heater_on", "u8"],
+    ["tank_heater_on", "u8"],
+]
+
+[packets.Housekeeping]
+id = 3
+doc = "fsw -> ground (via world): onboard housekeeping telemetry"
+fields = [
+    ["tick", "u64"],
+    ["utc_s", "f64"],
+    ["met_s", "f64"],
+    ["lat_deg", "f64"],
+    ["lon_deg", "f64"],
+    ["alt_m", "f64"],
+    ["period_s", "f64"],
+    ["in_eclipse", "u8"],
+    ["array_power_w", "f64"],
+    ["battery_soc", "f64"],
+    ["load_power_w", "f64"],
+    ["bus_temp_c", "f64"],
+    ["battery_temp_c", "f64"],
+    ["panel_temp_c", "f64"],
+    ["tank_temp_c", "f64"],
+    ["battery_heater_on", "u8"],
+    ["tank_heater_on", "u8"],
+    ["limit_flags", "u32"],
+]

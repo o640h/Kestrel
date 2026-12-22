@@ -48,7 +48,7 @@ if(KESTREL_BUILD_TESTS)
     FetchContent_MakeAvailable(Catch2)
 
     add_executable(fsw_tests
-        fsw/tests/test_smoke.cpp
+        fsw/tests/test_packets.cpp
     )
     target_include_directories(fsw_tests PRIVATE fsw/include)
     target_link_libraries(fsw_tests PRIVATE kestrel_options
@@ -59,4 +59,5 @@ endif()
 
 # Flight software executable
 add_executable(kestrel_fsw fsw/src/main.cpp)
+target_include_directories(kestrel_fsw PRIVATE fsw/include)
 target_link_libraries(kestrel_fsw PRIVATE kestrel_options)
