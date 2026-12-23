@@ -4,11 +4,26 @@ use crate::packets::{ActuatorCmd, Housekeeping, SensorTick};
 
 const MU_EARTH: f64 = 3.986_004_418e14;
 const R_EARTH: f64 = 6_378_137.0;
+const WGS84_F: f64 = 1.0 / 298.257_223_563;
+const WGS84_E2: f64 = WGS84_F * (2.0 - WGS84_F);
+
+/// Convert WGS84 geodetic (lat_deg, alt_m) to true geocentric radius from Earth's centre (m).
+fn geocentric_radius(lat_deg: f64, alt_m: f64) -> f64 {
+    let lat = lat_deg.to_radians();
+    let (sin_lat, cos_lat) = lat.sin_cos();
+    let n = R_EARTH / (1.0 - WGS84_E2 * sin_lat * sin_lat).sqrt();
+    let p = (n + alt_m) * cos_lat;
+    let z = (n * (1.0 - WGS84_E2) + alt_m) * sin_lat;
+    p.hypot(z)
+}
 
 /// Core onboard flight software state (no networking, zero heap allocation).
 pub struct FlightSoftware {
     epoch_s: f64,
     steps_executed: u64,
+    prev_sample: Option<(f64, f64)>, // (utc_s, lat_deg)
+    last_asc_node_s: Option<f64>,
+    measured_period_s: Option<f64>,
     last_reply: Option<(u64, Housekeeping, ActuatorCmd)>,
 }
 
@@ -18,6 +33,9 @@ impl FlightSoftware {
         Self {
             epoch_s,
             steps_executed: 0,
+            prev_sample: None,
+            last_asc_node_s: None,
+            measured_period_s: None,
             last_reply: None,
         }
     }
@@ -43,9 +61,25 @@ impl FlightSoftware {
 
         self.steps_executed += 1;
 
+        // Detect northbound equator crossings to measure the exact nodal orbital period
+        if let Some((prev_utc, prev_lat)) = self.prev_sample
+            && prev_lat < 0.0
+            && sensor.lat_deg >= 0.0
+        {
+            let frac = -prev_lat / (sensor.lat_deg - prev_lat);
+            let crossing_s = prev_utc + frac * (sensor.utc_s - prev_utc);
+            if let Some(prev_crossing) = self.last_asc_node_s {
+                self.measured_period_s = Some(crossing_s - prev_crossing);
+            }
+            self.last_asc_node_s = Some(crossing_s);
+        }
+        self.prev_sample = Some((sensor.utc_s, sensor.lat_deg));
+
         let met_s = (sensor.utc_s - self.epoch_s).max(0.0);
-        let a = R_EARTH + sensor.alt_m;
-        let period_s = TAU * (a.powi(3) / MU_EARTH).sqrt();
+        let period_s = self.measured_period_s.unwrap_or_else(|| {
+            let r = geocentric_radius(sensor.lat_deg, sensor.alt_m);
+            TAU * (r.powi(3) / MU_EARTH).sqrt()
+        });
         let in_eclipse = u8::from(sensor.sun_visible == 0);
 
         // Heaters and limit checks arrive later in Phase 2
@@ -93,7 +127,7 @@ mod tests {
         SensorTick {
             tick,
             utc_s: 1_000.0 + tick as f64,
-            lat_deg: 51.5,
+            lat_deg: 0.0,
             lon_deg: -0.1,
             alt_m: 525_000.0,
             sun_visible,
@@ -140,5 +174,39 @@ mod tests {
             .expect("new tick should produce a reply");
         assert_eq!(hk.in_eclipse, 0);
         assert!((hk.period_s - 5707.6).abs() < 2.0);
+    }
+
+    #[test]
+    fn polar_geodetic_altitude_does_not_inflate_period() {
+        // At 90 deg N on a 525 km circular orbit, geodetic altitude is ~546.4 km (21.4 km polar flattening)
+        let mut s_pole = sample_sensor(1, 1, 200.0);
+        s_pole.lat_deg = 90.0;
+        s_pole.alt_m = 525_000.0 + R_EARTH * WGS84_F;
+
+        let mut fsw = FlightSoftware::new(1_000.0);
+        let (hk, _) = fsw.step(s_pole).expect("tick 1 should reply");
+        assert!((hk.period_s - 5707.6).abs() < 1.0);
+    }
+
+    #[test]
+    fn period_locks_onto_measured_ascending_node_crossings() {
+        let mut fsw = FlightSoftware::new(0.0);
+        let true_period = 5700.0;
+
+        // Simulate two northbound equator crossings separated by true_period
+        for (tick, utc_s, lat_deg) in [
+            (1, 9.0, -0.5),
+            (2, 11.0, 0.5), // crossing 1 at t = 10.0 s
+            (3, 5709.0, -0.5),
+            (4, 5711.0, 0.5), // crossing 2 at t = 5710.0 s
+        ] {
+            let mut s = sample_sensor(tick, 1, 200.0);
+            s.utc_s = utc_s;
+            s.lat_deg = lat_deg;
+            let (hk, _) = fsw.step(s).expect("tick should reply");
+            if tick == 4 {
+                assert!((hk.period_s - true_period).abs() < 1e-6);
+            }
+        }
     }
 }

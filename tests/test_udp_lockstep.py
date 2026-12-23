@@ -1,14 +1,16 @@
+import subprocess
+
 import pytest
 
 from protocol.generated.packets import SensorTick
-from world.link import FswLink
+from world.link import DEFAULT_FSW_BIN, FswLink
 
 
 def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorTick:
     return SensorTick(
         tick=tick,
         utc_s=1_000.0 + float(tick),
-        lat_deg=51.5,
+        lat_deg=0.0,
         lon_deg=-0.1,
         alt_m=525_000.0,
         sun_visible=sun_visible,
@@ -20,6 +22,27 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
         panel_temp_c=20.0,
         tank_temp_c=12.0,
     )
+
+
+class _DropFirstRecvSocket:
+    """Proxy around a UDP socket that drops the very first received packet once."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+        self.dropped = False
+
+    def send(self, data: bytes) -> int:
+        return self._inner.send(data)  # type: ignore[attr-defined]
+
+    def recv(self, bufsize: int) -> bytes:
+        data = self._inner.recv(bufsize)  # type: ignore[attr-defined]
+        if not self.dropped:
+            self.dropped = True
+            return self._inner.recv(bufsize)  # type: ignore[attr-defined]
+        return data
+
+    def close(self) -> None:
+        self._inner.close()  # type: ignore[attr-defined]
 
 
 @pytest.mark.integration
@@ -43,3 +66,45 @@ def test_python_and_rust_lockstep_round_trip() -> None:
         hk_retry, cmd_retry = link.step(last_sensor)
         assert hk_retry.tick == 10
         assert cmd_retry.tick == 10
+
+
+@pytest.mark.integration
+def test_lost_housekeeping_packet_recovers_on_resend() -> None:
+    """Dropping the first Housekeeping reply causes FswLink to time out, resend, and recover."""
+    with FswLink(epoch_s=1_000.0, timeout_s=0.05) as link:
+        proxy = _DropFirstRecvSocket(link._sock)
+        link._sock = proxy  # type: ignore[assignment]
+
+        hk, cmd = link.step(_sample_sensor(1, sun_visible=1, array_power_w=300.0))
+        assert proxy.dropped
+        assert hk.tick == 1
+        assert cmd.tick == 1
+
+
+@pytest.mark.integration
+def test_fsw_crash_raises_runtime_error() -> None:
+    """Killing fsw mid-run causes FswLink.step to raise RuntimeError with exit info."""
+    with FswLink(epoch_s=1_000.0, timeout_s=0.05) as link:
+        link._proc.kill()
+        link._proc.wait(timeout=2.0)
+
+        with pytest.raises(RuntimeError, match="fsw exited unexpectedly"):
+            link.step(_sample_sensor(1, sun_visible=1, array_power_w=300.0))
+
+
+@pytest.mark.integration
+def test_fsw_exits_cleanly_after_idle_timeout() -> None:
+    """If world disappears, fsw exits cleanly once its idle timeout elapses."""
+    proc = subprocess.Popen(
+        [str(DEFAULT_FSW_BIN), "--port", "0", "--idle-timeout", "0.15"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        assert proc.stdout.readline().startswith("READY ")
+        assert proc.wait(timeout=2.0) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()

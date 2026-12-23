@@ -2,13 +2,23 @@ use std::env;
 use std::io::{self, Write};
 use std::net::UdpSocket;
 use std::process;
+use std::time::Duration;
 
 use kestrel_fsw::bus::FlightSoftware;
 use kestrel_fsw::packets::SensorTick;
 
-fn parse_args() -> (u16, f64) {
-    let mut port: u16 = 9001;
-    let mut epoch_s: f64 = 0.0;
+struct Config {
+    port: u16,
+    epoch_s: f64,
+    idle_timeout_s: f64,
+}
+
+fn parse_args() -> Config {
+    let mut cfg = Config {
+        port: 9001,
+        epoch_s: 0.0,
+        idle_timeout_s: 30.0,
+    };
     let mut args = env::args().skip(1);
 
     while let Some(arg) = args.next() {
@@ -18,7 +28,7 @@ fn parse_args() -> (u16, f64) {
                     eprintln!("missing value for --port");
                     process::exit(2);
                 });
-                port = val.parse().unwrap_or_else(|_| {
+                cfg.port = val.parse().unwrap_or_else(|_| {
                     eprintln!("invalid --port: {val}");
                     process::exit(2);
                 });
@@ -28,10 +38,24 @@ fn parse_args() -> (u16, f64) {
                     eprintln!("missing value for --epoch");
                     process::exit(2);
                 });
-                epoch_s = val.parse().unwrap_or_else(|_| {
+                cfg.epoch_s = val.parse().unwrap_or_else(|_| {
                     eprintln!("invalid --epoch: {val}");
                     process::exit(2);
                 });
+            }
+            "--idle-timeout" => {
+                let val = args.next().unwrap_or_else(|| {
+                    eprintln!("missing value for --idle-timeout");
+                    process::exit(2);
+                });
+                cfg.idle_timeout_s = val.parse().unwrap_or_else(|_| {
+                    eprintln!("invalid --idle-timeout: {val}");
+                    process::exit(2);
+                });
+                if !(cfg.idle_timeout_s > 0.0 && cfg.idle_timeout_s.is_finite()) {
+                    eprintln!("--idle-timeout must be positive: {val}");
+                    process::exit(2);
+                }
             }
             other => {
                 eprintln!("unknown option: {other}");
@@ -39,22 +63,36 @@ fn parse_args() -> (u16, f64) {
             }
         }
     }
-    (port, epoch_s)
+    cfg
 }
 
 fn main() -> io::Result<()> {
-    let (port, epoch_s) = parse_args();
-    let socket = UdpSocket::bind(("127.0.0.1", port))?;
+    let cfg = parse_args();
+    let socket = UdpSocket::bind(("127.0.0.1", cfg.port))?;
+    socket.set_read_timeout(Some(Duration::from_secs_f64(cfg.idle_timeout_s)))?;
     let bound_port = socket.local_addr()?.port();
 
     println!("READY {bound_port}");
     io::stdout().flush()?;
 
-    let mut fsw = FlightSoftware::new(epoch_s);
+    let mut fsw = FlightSoftware::new(cfg.epoch_s);
     let mut buf = [0u8; 512];
 
     loop {
-        let (n, src) = socket.recv_from(&mut buf)?;
+        let (n, src) = match socket.recv_from(&mut buf) {
+            Ok(pair) => pair,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                // Exit cleanly if world disappears or is force-killed
+                break;
+            }
+            Err(err) => return Err(err),
+        };
+
         let Some(sensor) = SensorTick::decode(&buf[..n]) else {
             continue;
         };
@@ -67,4 +105,6 @@ fn main() -> io::Result<()> {
         socket.send_to(&hk.encode(), src)?;
         socket.send_to(&cmd.encode(), src)?;
     }
+
+    Ok(())
 }

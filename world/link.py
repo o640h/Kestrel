@@ -65,7 +65,7 @@ class FswLink:
                         isinstance(pkt, ActuatorCmd) and pkt.tick == sensor.tick and hk is not None
                     ):
                         return (hk, pkt)
-            except TimeoutError:
+            except TimeoutError, ConnectionRefusedError:
                 if self._proc.poll() is not None:
                     err = self._proc.stderr.read() if self._proc.stderr else ""
                     raise RuntimeError(
