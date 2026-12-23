@@ -1,0 +1,94 @@
+"""Lockstep UDP client & subprocess manager for Rust flight software."""
+
+import socket
+import subprocess
+from pathlib import Path
+from typing import Self
+
+from protocol.generated.packets import ActuatorCmd, Housekeeping, SensorTick, decode_any
+
+DEFAULT_FSW_BIN = Path("fsw/target/debug/kestrel-fsw")
+
+
+class FswLink:
+    """Manage a running 'kestrel-fsw' process & step it in lockstep over UDP."""
+
+    def __init__(
+        self,
+        epoch_s: float = 0.0,
+        fsw_bin: Path = DEFAULT_FSW_BIN,
+        timeout_s: float = 0.25,
+        max_retries: int = 5,
+    ) -> None:
+        self._timeout_s = timeout_s
+        self._max_retries = max_retries
+
+        # Start Rust fsw on an ephemeral loopback port (--port 0)
+        self._proc = subprocess.Popen(
+            [str(fsw_bin), "--port", "0", "--epoch", str(epoch_s)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+        # Wait for fsw to print "READY <port>" so we never need flaky sleep() calls
+        assert self._proc.stdout is not None
+        ready_line = self._proc.stdout.readline().strip()
+        if not ready_line.startswith("READY "):
+            err = self._proc.stderr.read() if self._proc.stderr else ""
+            self.close()
+            raise RuntimeError(f"fsw failed to start: {ready_line!r} {err}")
+
+        self.port = int(ready_line.split()[1])
+        self._addr = ("127.0.0.1", self.port)
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sock.connect(self._addr)  # accept packets only from our fsw peer
+        self._sock.settimeout(timeout_s)
+
+    def step(self, sensor: SensorTick) -> tuple[Housekeeping, ActuatorCmd]:
+        """Send SensorTick & wait for matching Housekeeping + ActuatorCmd (tick finished)."""
+        payload = sensor.encode()
+        hk: Housekeeping | None = None
+
+        for _ in range(self._max_retries):
+            self._sock.send(payload)
+            try:
+                while True:
+                    raw = self._sock.recv(512)
+                    try:
+                        pkt = decode_any(raw)
+                    except ValueError:
+                        continue  # ignore stray or corrupt packets
+                    if isinstance(pkt, Housekeeping) and pkt.tick == sensor.tick:
+                        hk = pkt
+                    elif (
+                        isinstance(pkt, ActuatorCmd) and pkt.tick == sensor.tick and hk is not None
+                    ):
+                        return (hk, pkt)
+            except TimeoutError:
+                if self._proc.poll() is not None:
+                    err = self._proc.stderr.read() if self._proc.stderr else ""
+                    raise RuntimeError(
+                        f"fsw exited unexpectedly (code {self._proc.returncode}): {err}"
+                    ) from None
+                continue  # lost UDP packet: resend SensorTick (fsw handles retries)
+
+        raise TimeoutError(
+            f"fsw did not reply to tick {sensor.tick} after {self._max_retries} tries"
+        )
+
+    def close(self) -> None:
+        if hasattr(self, "_sock"):
+            self._sock.close()
+        if self._proc.poll() is None:
+            self._proc.terminate()
+            try:
+                self._proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self._proc.kill()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()

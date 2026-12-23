@@ -2,6 +2,10 @@
 
 ## 23/12/26
 
+### Added
+
+- Lockstep UDP loop between Python (`world/link.py`) and Rust (`fsw/src/bus.rs`, `fsw/src/main.rs`) with idempotent tick retries and a cross-process integration test (`tests/test_udp_lockstep.py`, `Integration` CI job).
+
 ### Changed
 
 - Switched flight software (`fsw/`) from C++23/CMake to Rust (Cargo, edition 2024, `unsafe_code = "forbid"`, `clippy`, `rustfmt`), updated `protocol/generate.py` to emit `fsw/src/packets.rs`, and replaced the C++ CI job with a Rust CI job.

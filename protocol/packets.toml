@@ -11,6 +11,7 @@ fields = [
     ["lat_deg", "f64"],
     ["lon_deg", "f64"],
     ["alt_m", "f64"],
+    ["sun_visible", "u8"],
     ["array_power_w", "f64"],
     ["battery_soc", "f64"],
     ["load_power_w", "f64"],

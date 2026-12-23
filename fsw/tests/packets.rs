@@ -26,6 +26,7 @@ fn sensor_tick_encodes_ieee754_big_endian_and_round_trips_all_fields() {
         lat_deg: -0.5, // IEEE-754 BE: BF E0 00 00 00 00 00 00
         lon_deg: -0.1278,
         alt_m: 525_300.0,
+        sun_visible: 0,
         array_power_w: 0.0,
         battery_soc: 0.74,
         load_power_w: 112.5,

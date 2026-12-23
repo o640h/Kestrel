@@ -15,13 +15,13 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
   - [x] LIVE start includes the J2 drift since launch, so a restart still matches a continuous run
 - [x] Rust toolchain & Cargo crate (`fsw/Cargo.toml`, `rustfmt`, `clippy`, `just` + CI job)
 - [x] Single-file packet schema & code generator (Rust + Python field-by-field serialisation)
-- [~] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) ↔ `ground` (Python)
-- [ ] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
+- [~] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) ↔ `ground` (Python) *(link & tests done; wiring `Simulation` + `ground` to `Housekeeping` comes next alongside power/thermal)*
+- [~] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
 - [ ] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
 - [ ] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log
 - [ ] Headless warm-up (~5 orbits before display) & updated `ground` telemetry + log display
 
 ## Next up
 
-- Wire up the lockstep UDP loop (`world` ↔ `fsw` ↔ `ground`) with a cross-process Python ↔ Rust round-trip test.
-- Implement power & thermal models in `world` and heater/limit control in `fsw`.
+- Socratic check-in & implementation of the power model in `world/power.py` (solar arrays, battery SoC, loads, energy balance over an orbit).
+- Thermal model in `world/thermal.py` (1 node first, then bus, battery, panels, tank).

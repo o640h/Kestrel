@@ -23,6 +23,7 @@ pub struct SensorTick {
     pub lat_deg: f64,
     pub lon_deg: f64,
     pub alt_m: f64,
+    pub sun_visible: u8,
     pub array_power_w: f64,
     pub battery_soc: f64,
     pub load_power_w: f64,
@@ -34,7 +35,7 @@ pub struct SensorTick {
 
 impl SensorTick {
     pub const PACKET_ID: u8 = 1;
-    pub const PAYLOAD_SIZE: u16 = 96;
+    pub const PAYLOAD_SIZE: u16 = 97;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -48,6 +49,7 @@ impl SensorTick {
         write_bytes(&mut buf, &mut off, self.lat_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.lon_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.alt_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.sun_visible.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.array_power_w.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_soc.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.load_power_w.to_be_bytes());
@@ -75,6 +77,7 @@ impl SensorTick {
             lat_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             lon_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             alt_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            sun_visible: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             array_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_soc: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             load_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),

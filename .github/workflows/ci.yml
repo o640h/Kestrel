@@ -55,3 +55,32 @@ jobs:
 
       - name: run tests
         run: just test-rs
+
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: install rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fsw -> target
+
+      - name: install just
+        uses: extractions/setup-just@v4
+
+      - name: sync dependencies
+        run: uv sync --locked
+
+      - name: run cross-process tests
+        run: just test-integration

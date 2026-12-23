@@ -18,6 +18,7 @@ class SensorTick:
     lat_deg: float
     lon_deg: float
     alt_m: float
+    sun_visible: int
     array_power_w: float
     battery_soc: float
     load_power_w: float
@@ -27,9 +28,9 @@ class SensorTick:
     tank_temp_c: float
 
     PACKET_ID: ClassVar[int] = 1
-    PAYLOAD_SIZE: ClassVar[int] = 96
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 96
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">Qddddddddddd")
+    PAYLOAD_SIZE: ClassVar[int] = 97
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 97
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QddddBddddddd")
 
     def encode(self) -> bytes:
         header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
@@ -39,6 +40,7 @@ class SensorTick:
             self.lat_deg,
             self.lon_deg,
             self.alt_m,
+            self.sun_visible,
             self.array_power_w,
             self.battery_soc,
             self.load_power_w,

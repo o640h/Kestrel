@@ -1,9 +1,14 @@
-# Run all tests (Python + Rust)
-test: test-py test-rs
-
-# Run Python tests
-test-py:
+# Run all tests (Rust + Python + cross-process integration)
+test: build-fsw test-rs
     uv run pytest
+
+# Run Python unit tests only (no Rust binary needed)
+test-py:
+    uv run pytest -m "not integration"
+
+# Run cross-process Python <-> Rust integration tests
+test-integration: build-fsw
+    uv run pytest -m integration
 
 # Run Rust flight software tests
 test-rs:
