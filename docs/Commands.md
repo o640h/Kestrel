@@ -4,22 +4,23 @@
 
 ```bash
 uv sync --locked   # verify uv.lock matches pyproject.toml
-just check         # lint and format check (ruff + clang-format)
-just test          # run Python (pytest) and C++ (Catch2 + ASan/UBSan) tests
+just check         # protocol check + ruff + rustfmt + clippy
+just test          # run Python (pytest) and Rust (cargo test) suites
 ```
 
 ## Individual suites & builds
 
 ```bash
 just test-py       # Python tests only
-just test-cpp      # C++ tests only (Debug + ASan/UBSan)
-just build-fsw     # build fsw (default: debug; or: just build-fsw release)
+just test-rs       # Rust tests only
+just build-fsw     # build fsw (debug; or: just build-fsw --release)
+just gen-protocol  # regenerate Python & Rust codecs from protocol/packets.toml
 ```
 
 ## Formatting & dependencies
 
 ```bash
-just format        # auto-format Python and C++ files
+just format        # auto-format Python and Rust files
 uv sync            # install / update .venv from pyproject.toml
 uv add <pkg>       # add a runtime dependency
 uv add --dev <pkg> # add a dev/test dependency

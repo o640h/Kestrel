@@ -30,27 +30,28 @@ jobs:
       - name: run tests
         run: just test-py
 
-  cpp:
-    name: C++
+  rust:
+    name: Rust
     runs-on: ubuntu-latest
     steps:
       - name: checkout
         uses: actions/checkout@v7
 
-      - name: install toolchain
-        run: sudo apt-get update && sudo apt-get install -y clang clang-format ninja-build
+      - name: install rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fsw -> target
 
       - name: install just
         uses: extractions/setup-just@v4
 
-      - name: cache FetchContent deps
-        uses: actions/cache@v6
-        with:
-          path: build/debug/_deps
-          key: catch2-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+      - name: format & clippy check
+        run: just check-rs
 
-      - name: format check
-        run: just check-cpp
-
-      - name: build & test
-        run: just test-cpp
+      - name: run tests
+        run: just test-rs

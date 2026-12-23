@@ -12,7 +12,7 @@ Context for AI agents working on **Kestrel**. Read `docs/Kestrel.md` for the ful
 ## Engineering rules
 
 - **Hand-code the physics.** Libraries (`scipy`, `pymsis`, `skyfield`) belong **only in tests** as reference answers.
-- **C++ (`fsw`):** C++23, fixed timestep, no heap allocation after startup. Eigen is allowed with fixed-size types only; estimators are hand-written.
+- **Rust (`fsw`):** Rust (edition 2024), fixed timestep, `unsafe_code = "forbid"`, no heap allocation after startup. Fixed-size stack matrices (`nalgebra`) are allowed; estimators are hand-written.
 - **Python (`world`, `ground`):** plain floats/tuples in the simulation hot loop (NumPy only in tests/analysis). Managed with `uv`, linted with `ruff`, tested with `pytest`.
 - **Keep options open:** altitude is a parameter, forces are pluggable, thruster is an interface, geometry is data (`geometry.toml`).
 - **Verify every phase** against known physics/reference answers and show something new on screen.

@@ -9,14 +9,11 @@ __pycache__/
 *.egg-info/
 dist/
 
-# C++ / CMake
-build/
-out/
-compile_commands.json
+# Rust / Cargo
+target/
+
+# Caches
 .cache/
-*.o
-*.a
-*.so
 
 # Data / ephemeris downloaded by test libraries (e.g. skyfield)
 *.bsp

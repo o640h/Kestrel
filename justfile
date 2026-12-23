@@ -1,20 +1,19 @@
-# Run all tests (Python + C++)
-test: test-py test-cpp
+# Run all tests (Python + Rust)
+test: test-py test-rs
 
 # Run Python tests
 test-py:
     uv run pytest
 
-# Build and run C++ flight software tests (Debug + ASan/UBSan)
-test-cpp: build-fsw
-    ctest --preset debug
+# Run Rust flight software tests
+test-rs:
+    cargo test --manifest-path fsw/Cargo.toml
 
-# Configure (if needed) and build C++ flight software
-build-fsw preset="debug":
-    if [ ! -f build/{{preset}}/build.ninja ]; then cmake --preset {{preset}}; fi
-    cmake --build --preset {{preset}}
+# Build Rust flight software (debug by default; pass `--release` for release)
+build-fsw *flags:
+    cargo build --manifest-path fsw/Cargo.toml {{flags}}
 
-# Regenerate Python & C++ packet codecs from protocol/packets.toml
+# Regenerate Python & Rust packet codecs from protocol/packets.toml
 gen-protocol:
     uv run python protocol/generate.py
 
@@ -26,8 +25,8 @@ run:
 run-scenario warp="100":
     uv run python -m ground.app --mode scenario --warp {{warp}}
 
-# Lint & format check (Python + C++)
-check: check-py check-cpp
+# Lint & format check (Python + Rust)
+check: check-py check-rs
 
 # Lint & format check (Python)
 check-py:
@@ -35,11 +34,12 @@ check-py:
     uv run ruff check .
     uv run ruff format --check .
 
-# Format check (C++)
-check-cpp:
-    find fsw -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
+# Lint & format check (Rust)
+check-rs:
+    cargo fmt --manifest-path fsw/Cargo.toml --check
+    cargo clippy --manifest-path fsw/Cargo.toml --all-targets
 
-# Auto-format all Python and C++ files
+# Auto-format all Python and Rust files
 format:
     uv run ruff format .
-    find fsw -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format -i {} +
+    cargo fmt --manifest-path fsw/Cargo.toml

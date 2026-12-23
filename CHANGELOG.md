@@ -1,5 +1,11 @@
 # Changelog
 
+## 23/12/26
+
+### Changed
+
+- Switched flight software (`fsw/`) from C++23/CMake to Rust (Cargo, edition 2024, `unsafe_code = "forbid"`, `clippy`, `rustfmt`), updated `protocol/generate.py` to emit `fsw/src/packets.rs`, and replaced the C++ CI job with a Rust CI job.
+
 ## 22/12/26
 
 ### Added

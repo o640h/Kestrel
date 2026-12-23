@@ -6,7 +6,7 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 ![Kestrel](docs/assets/kestrel-iso.png)
 
 - **World:** orbital mechanics, power, thermal, atmosphere, propulsion and attitude in Python
-- **Flight Software:** C++23 autonomy, estimation, control and housekeeping over UDP
+- **Flight Software:** Rust autonomy, estimation, control and housekeeping over UDP
 - **Ground:** a quiet Textual terminal console with live or stale telemetry, pass bars and braille ground tracks
 
 Phase 1 (First Light) complete; Phase 2 (The Bus) next.
