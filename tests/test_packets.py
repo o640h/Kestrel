@@ -28,6 +28,7 @@ def test_sensor_tick_and_housekeeping_round_trip() -> None:
         lat_deg=-0.5,  # IEEE-754 BE: BF E0 00 00 00 00 00 00
         lon_deg=-0.1278,
         alt_m=525300.0,
+        speed_m_s=7600.0,
         sun_visible=0,
         array_power_w=0.0,
         battery_soc=0.74,
@@ -49,7 +50,9 @@ def test_sensor_tick_and_housekeeping_round_trip() -> None:
         lat_deg=sensor.lat_deg,
         lon_deg=sensor.lon_deg,
         alt_m=sensor.alt_m,
+        speed_m_s=sensor.speed_m_s,
         period_s=5707.2,
+        orbit_num=16,
         in_eclipse=1,
         array_power_w=sensor.array_power_w,
         battery_soc=sensor.battery_soc,

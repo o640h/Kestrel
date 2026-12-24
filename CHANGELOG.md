@@ -4,7 +4,7 @@
 
 ### Added
 
-- Lockstep UDP loop between Python (`world/link.py`) and Rust (`fsw/src/bus.rs`, `fsw/src/main.rs`) with idempotent tick retries and a cross-process integration test (`tests/test_udp_lockstep.py`, `Integration` CI job).
+- Lockstep UDP loop between Python (`world/link.py`, `world/sim.py`), Rust flight software (`fsw/src/bus.rs`, `fsw/src/main.rs`), and the Textual console (`ground/app.py`), with idempotent tick retries, idle timeout, WGS84 period tracking, and cross-process integration tests (`tests/test_udp_lockstep.py`, `Integration` CI job).
 
 ### Changed
 

@@ -10,6 +10,7 @@ use kestrel_fsw::packets::SensorTick;
 struct Config {
     port: u16,
     epoch_s: f64,
+    start_orbit: u32,
     idle_timeout_s: f64,
 }
 
@@ -17,6 +18,7 @@ fn parse_args() -> Config {
     let mut cfg = Config {
         port: 9001,
         epoch_s: 0.0,
+        start_orbit: 1,
         idle_timeout_s: 30.0,
     };
     let mut args = env::args().skip(1);
@@ -40,6 +42,16 @@ fn parse_args() -> Config {
                 });
                 cfg.epoch_s = val.parse().unwrap_or_else(|_| {
                     eprintln!("invalid --epoch: {val}");
+                    process::exit(2);
+                });
+            }
+            "--orbit" => {
+                let val = args.next().unwrap_or_else(|| {
+                    eprintln!("missing value for --orbit");
+                    process::exit(2);
+                });
+                cfg.start_orbit = val.parse().unwrap_or_else(|_| {
+                    eprintln!("invalid --orbit: {val}");
                     process::exit(2);
                 });
             }
@@ -75,7 +87,7 @@ fn main() -> io::Result<()> {
     println!("READY {bound_port}");
     io::stdout().flush()?;
 
-    let mut fsw = FlightSoftware::new(cfg.epoch_s);
+    let mut fsw = FlightSoftware::new(cfg.epoch_s, cfg.start_orbit);
     let mut buf = [0u8; 512];
 
     loop {

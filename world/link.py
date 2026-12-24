@@ -16,6 +16,7 @@ class FswLink:
     def __init__(
         self,
         epoch_s: float = 0.0,
+        start_orbit: int = 1,
         fsw_bin: Path = DEFAULT_FSW_BIN,
         timeout_s: float = 0.25,
         max_retries: int = 5,
@@ -25,7 +26,15 @@ class FswLink:
 
         # Start Rust fsw on an ephemeral loopback port (--port 0)
         self._proc = subprocess.Popen(
-            [str(fsw_bin), "--port", "0", "--epoch", str(epoch_s)],
+            [
+                str(fsw_bin),
+                "--port",
+                "0",
+                "--epoch",
+                str(epoch_s),
+                "--orbit",
+                str(start_orbit),
+            ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

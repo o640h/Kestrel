@@ -1,9 +1,11 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from protocol.generated.packets import SensorTick
 from world.link import DEFAULT_FSW_BIN, FswLink
+from world.sim import MissionConfig, Simulation
 
 
 def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorTick:
@@ -13,6 +15,7 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
         lat_deg=0.0,
         lon_deg=-0.1,
         alt_m=525_000.0,
+        speed_m_s=7_600.0,
         sun_visible=sun_visible,
         array_power_w=array_power_w,
         battery_soc=0.80,
@@ -108,3 +111,24 @@ def test_fsw_exits_cleanly_after_idle_timeout() -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+@pytest.mark.integration
+def test_simulation_steps_lockstep_with_rust_fsw() -> None:
+    """Simulation sends real orbital sensors to Rust fsw and receives live Housekeeping."""
+    cfg = MissionConfig.from_file(Path("missions/sso.toml"))
+    with FswLink(epoch_s=cfg.insertion_epoch.timestamp()) as link:
+        sim = Simulation(cfg, mode="scenario", fsw=link)
+        hk0 = sim.sync_fsw()
+        assert hk0.tick == 0
+        assert hk0.met_s == 0.0
+
+        sim.step(10)
+        assert sim.last_hk is not None
+        assert sim.last_cmd is not None
+        assert sim.last_hk.tick == 10
+        assert sim.last_cmd.tick == 10
+        assert sim.last_hk.met_s == pytest.approx(10.0, abs=1e-6)
+        assert abs(sim.last_hk.speed_m_s - 7_600.0) < 50.0
+        assert sim.last_hk.orbit_num == 1
+        assert abs(sim.last_hk.period_s - sim.period_s) < 15.0

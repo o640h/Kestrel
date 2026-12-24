@@ -23,11 +23,11 @@ gen-protocol:
     uv run python protocol/generate.py
 
 # Launch Kestrel in LIVE mode (real UTC)
-run:
+run: build-fsw
     uv run python -m ground.app --mode live
 
 # Launch Kestrel in SCENARIO mode (time warp)
-run-scenario warp="100":
+run-scenario warp="100": build-fsw
     uv run python -m ground.app --mode scenario --warp {{warp}}
 
 # Lint & format check (Python + Rust)

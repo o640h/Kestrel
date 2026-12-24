@@ -15,7 +15,7 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
   - [x] LIVE start includes the J2 drift since launch, so a restart still matches a continuous run
 - [x] Rust toolchain & Cargo crate (`fsw/Cargo.toml`, `rustfmt`, `clippy`, `just` + CI job)
 - [x] Single-file packet schema & code generator (Rust + Python field-by-field serialisation)
-- [~] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) ↔ `ground` (Python) *(link & tests done; wiring `Simulation` + `ground` to `Housekeeping` comes next alongside power/thermal)*
+- [x] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) ↔ `ground` (Python)
 - [~] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
 - [ ] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
 - [ ] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log

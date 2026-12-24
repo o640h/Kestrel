@@ -18,6 +18,7 @@ class SensorTick:
     lat_deg: float
     lon_deg: float
     alt_m: float
+    speed_m_s: float
     sun_visible: int
     array_power_w: float
     battery_soc: float
@@ -28,9 +29,9 @@ class SensorTick:
     tank_temp_c: float
 
     PACKET_ID: ClassVar[int] = 1
-    PAYLOAD_SIZE: ClassVar[int] = 97
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 97
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QddddBddddddd")
+    PAYLOAD_SIZE: ClassVar[int] = 105
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 105
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddBddddddd")
 
     def encode(self) -> bytes:
         header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
@@ -40,6 +41,7 @@ class SensorTick:
             self.lat_deg,
             self.lon_deg,
             self.alt_m,
+            self.speed_m_s,
             self.sun_visible,
             self.array_power_w,
             self.battery_soc,
@@ -109,7 +111,9 @@ class Housekeeping:
     lat_deg: float
     lon_deg: float
     alt_m: float
+    speed_m_s: float
     period_s: float
+    orbit_num: int
     in_eclipse: int
     array_power_w: float
     battery_soc: float
@@ -123,9 +127,9 @@ class Housekeeping:
     limit_flags: int
 
     PACKET_ID: ClassVar[int] = 3
-    PAYLOAD_SIZE: ClassVar[int] = 119
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 119
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QddddddBdddddddBBI")
+    PAYLOAD_SIZE: ClassVar[int] = 131
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 131
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddIBdddddddBBI")
 
     def encode(self) -> bytes:
         header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
@@ -136,7 +140,9 @@ class Housekeeping:
             self.lat_deg,
             self.lon_deg,
             self.alt_m,
+            self.speed_m_s,
             self.period_s,
+            self.orbit_num,
             self.in_eclipse,
             self.array_power_w,
             self.battery_soc,

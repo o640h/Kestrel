@@ -11,7 +11,9 @@ from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
 from ground.map import map_size, render_ground_track
-from world.sim import MissionConfig, RunMode, Simulation, Telemetry
+from protocol.generated.packets import Housekeeping
+from world.link import FswLink
+from world.sim import MissionConfig, RunMode, Simulation
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 DISPLAY_HZ = 4.0
@@ -32,7 +34,7 @@ def _format_met(seconds: float) -> str:
     return f"{days}d {hours:02d}:{mins:02d}:{secs:02d}"
 
 
-def _format_header(name: str, mode: RunMode, warp: int, tlm: Telemetry, width: int) -> Text:
+def _format_header(name: str, mode: RunMode, warp: int, hk: Housekeeping, width: int) -> Text:
     """Single calm header line: name, mode, sunlit/eclipse on left; UTC on right."""
     left = Text()
     left.append(name, style=f"bold {_VALUE}")
@@ -42,12 +44,13 @@ def _format_header(name: str, mode: RunMode, warp: int, tlm: Telemetry, width: i
     left.append(mode_label, style=_ACCENT)
     left.append(" · ", style=_DIM)
 
-    if tlm.in_eclipse:
+    if hk.in_eclipse:
         left.append("eclipse", style=_AMBER)
     else:
         left.append("sunlit", style="#dbe4f0")
 
-    right_str = tlm.utc.strftime("%Y-%m-%d  %H:%M:%S UTC")
+    utc = datetime.fromtimestamp(hk.utc_s, tz=UTC)
+    right_str = utc.strftime("%Y-%m-%d  %H:%M:%S UTC")
     pad = max(2, width - len(left.plain) - len(right_str))
     left.append(" " * pad)
     left.append(right_str, style=_LABEL)
@@ -63,41 +66,42 @@ def _format_cell(label: str, value: str, unit: str, label_w: int, val_style: str
     return cell
 
 
-def _format_telemetry(tlm: Telemetry, width: int) -> Text:
-    """Compact 3-column telemetry block, centred cleanly beneath the map."""
-    alt_km = tlm.alt_m / 1_000.0
-    period_min = tlm.period_s / 60.0
-    lat_hem = "N" if tlm.lat_deg >= 0 else "S"
-    lon_hem = "E" if tlm.lon_deg >= 0 else "W"
-    sun_style = _AMBER if tlm.in_eclipse else _VALUE
-    col_gap = "      "
+def _format_telemetry(hk: Housekeeping, width: int) -> Text:
+    """Compact 2x4 telemetry block driven by fsw Housekeeping, centred beneath the map."""
+    alt_km = hk.alt_m / 1_000.0
+    period_min = hk.period_s / 60.0
+    speed_km_s = hk.speed_m_s / 1_000.0
+    lat_hem = "N" if hk.lat_deg >= 0 else "S"
+    lon_hem = "E" if hk.lon_deg >= 0 else "W"
+    in_eclipse = bool(hk.in_eclipse)
+    sun_style = _AMBER if in_eclipse else _VALUE
+    col_gap = "     "
 
     rows = [
         (
+            _format_cell("latitude", f"{abs(hk.lat_deg):6.2f}°", lat_hem, 11, _VALUE),
             _format_cell("altitude", f"{alt_km:6.1f}", "km ", 10, _VALUE),
-            _format_cell("latitude", f"{abs(tlm.lat_deg):6.2f}°", lat_hem, 11, _VALUE),
-            _format_cell("met", f"{_format_met(tlm.met_s):<13}", "", 5, _VALUE),
+            _format_cell("speed", f"{speed_km_s:5.2f}", "km/s", 7, _VALUE),
+            _format_cell("met", f"{_format_met(hk.met_s):<12}", "", 5, _VALUE),
         ),
         (
+            _format_cell("longitude", f"{abs(hk.lon_deg):6.2f}°", lon_hem, 11, _VALUE),
             _format_cell("period", f"{period_min:6.2f}", "min", 10, _VALUE),
-            _format_cell("longitude", f"{abs(tlm.lon_deg):6.2f}°", lon_hem, 11, _VALUE),
-            _format_cell(
-                "sun", f"{'eclipse' if tlm.in_eclipse else 'sunlit':<13}", "", 5, sun_style
-            ),
+            _format_cell("orbit", f"{hk.orbit_num:>5}", "    ", 7, _VALUE),
+            _format_cell("sun", f"{'eclipse' if in_eclipse else 'sunlit':<12}", "", 5, sun_style),
         ),
     ]
 
     out = Text()
-    for i, (left, mid, right) in enumerate(rows):
-        row_len = len(left.plain) + len(mid.plain) + len(right.plain) + 2 * len(col_gap)
+    for i, cols in enumerate(rows):
+        row_len = sum(len(c.plain) for c in cols) + (len(cols) - 1) * len(col_gap)
         left_pad = max(0, (width - row_len) // 2)
 
         out.append(" " * left_pad)
-        out.append_text(left)
-        out.append(col_gap)
-        out.append_text(mid)
-        out.append(col_gap)
-        out.append_text(right)
+        for j, cell in enumerate(cols):
+            if j > 0:
+                out.append(col_gap)
+            out.append_text(cell)
         if i < len(rows) - 1:
             out.append("\n")
     return out
@@ -157,8 +161,16 @@ class KestrelApp(App[None]):
         self.mode: RunMode = mode
         self.warp = 1 if mode == "live" else warp
         self.sim = Simulation(config, mode=mode)
+        self._fsw = self._start_fsw(self.sim.start_orbit)
+        self.sim.attach_fsw(self._fsw)
         self._step_accum = 0.0
         self._shown_map: Text | None = None
+
+    def _start_fsw(self, start_orbit: int) -> FswLink:
+        return FswLink(
+            epoch_s=self.config.insertion_epoch.timestamp(),
+            start_orbit=start_orbit,
+        )
 
     def compose(self) -> ComposeResult:
         yield Static(id="header")
@@ -170,6 +182,9 @@ class KestrelApp(App[None]):
     def on_mount(self) -> None:
         self._refresh_view()
         self.set_interval(1.0 / DISPLAY_HZ, self._on_tick)
+
+    def on_unmount(self) -> None:
+        self._fsw.close()
 
     def on_resize(self) -> None:
         self._refresh_view()
@@ -183,7 +198,10 @@ class KestrelApp(App[None]):
     def action_toggle_mode(self) -> None:
         self.mode = "scenario" if self.mode == "live" else "live"
         self.warp = 1 if self.mode == "live" else 100
+        self._fsw.close()
         self.sim = Simulation(self.config, mode=self.mode)
+        self._fsw = self._start_fsw(self.sim.start_orbit)
+        self.sim.attach_fsw(self._fsw)
         self._step_accum = 0.0
         self._refresh_view()
 
@@ -202,24 +220,26 @@ class KestrelApp(App[None]):
                 self._refresh_view()
 
     def _refresh_view(self) -> None:
-        tlm = self.sim.telemetry()
+        hk = self.sim.last_hk
+        if hk is None:
+            hk = self.sim.sync_fsw()
         width = max(60, self.size.width - 4)
 
         # Everything except the map, with its spacing, takes 10 rows
         map_cols, map_rows = map_size(width, max(12, self.size.height - 10))
 
         self.query_one("#header", Static).update(
-            _format_header(self.config.name, self.mode, self.warp, tlm, map_cols)
+            _format_header(self.config.name, self.mode, self.warp, hk, map_cols)
         )
-        self.query_one("#telemetry", Static).update(_format_telemetry(tlm, map_cols))
+        self.query_one("#telemetry", Static).update(_format_telemetry(hk, map_cols))
 
         # In LIVE the map only changes every few seconds, so skip the redraw when it is identical
         world_map = render_ground_track(
-            tlm.state,
-            tlm.utc,
-            tlm.lat_deg,
-            tlm.lon_deg,
-            tlm.period_s,
+            self.sim.state,
+            self.sim.utc,
+            hk.lat_deg,
+            hk.lon_deg,
+            hk.period_s,
             cols=map_cols,
             rows=map_rows,
         )
