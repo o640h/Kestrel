@@ -16,12 +16,18 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Rust toolchain & Cargo crate (`fsw/Cargo.toml`, `rustfmt`, `clippy`, `just` + CI job)
 - [x] Single-file packet schema & code generator (Rust + Python field-by-field serialisation)
 - [x] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) ↔ `ground` (Python)
-- [~] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
-- [ ] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
+- [x] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
+- [~] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
 - [ ] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log
 - [ ] Headless warm-up (~5 orbits before display) & updated `ground` telemetry + log display
 
 ## Next up
 
-- Socratic check-in & implementation of the power model in `world/power.py` (solar arrays, battery SoC, loads, energy balance over an orbit).
-- Thermal model in `world/thermal.py` (1 node first, then bus, battery, panels, tank).
+- Socratic check-in & implementation of the thermal model in `world/thermal.py` (single node first, then bus, battery, panels, propellant tank).
+- Implement heater control, limit monitors, and event log in Rust `fsw/`.
+
+## Notes for later
+
+- **Power:** handle 0% battery brownout before the 200 W thruster arrives (Phase 5); clarify `net` display when the battery is full and shunting; add ~95% charging efficiency and array ageing, and move `PowerConfig` numbers into data files.
+- **Comms (Phase 3):** add X-band transmitter power load during ground passes.
+- **Geometry & propulsion (Phases 4–5):** check 120 kg mass against the ~0.14 m³ duct volume when authoring `geometry.toml`, and revisit the 200 W krypton Hall thruster Isp (~1,000 s is safer than 1,500 s).

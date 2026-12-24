@@ -1,5 +1,11 @@
 # Changelog
 
+## 24/12/26
+
+### Added
+
+- Electrical power model (`world/power.py`) with cosine-law solar arrays, 1 kWh battery SoC, bus & heater loads, and shunt power, wired through `Simulation` → Rust `fsw` → `ground` console (`battery`, `arrays`, `load`, `net`), verified for exact energy conservation over an orbit.
+
 ## 23/12/26
 
 ### Added

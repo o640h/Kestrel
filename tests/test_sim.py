@@ -2,6 +2,7 @@ import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from protocol.generated.packets import ActuatorCmd
 from world.sim import MissionConfig, Simulation
 
 SSO_MISSION = Path("missions/sso.toml")
@@ -77,3 +78,15 @@ def test_live_restart_matches_continuous_run_over_a_day() -> None:
         continuous.step(86_400)
         restarted = Simulation(cfg, mode="live", start_utc=start + timedelta(days=1))
         assert math.dist(continuous.state[:3], restarted.state[:3]) < 5_000.0
+
+
+def test_simulation_applies_heater_commands() -> None:
+    """Simulation.step draws heater power from the latest ActuatorCmd."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    sim = Simulation(cfg, mode="scenario")
+    sim.step(1)
+    assert sim.power.load_power_w == 100.0
+
+    sim.last_cmd = ActuatorCmd(tick=sim.tick, battery_heater_on=1, tank_heater_on=1)
+    sim.step(1)
+    assert sim.power.load_power_w == 125.0

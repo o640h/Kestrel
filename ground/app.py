@@ -66,8 +66,17 @@ def _format_cell(label: str, value: str, unit: str, label_w: int, val_style: str
     return cell
 
 
-def _format_telemetry(hk: Housekeeping, width: int) -> Text:
-    """Compact 2x4 telemetry block driven by fsw Housekeeping, centred beneath the map."""
+def _join_row(cells: tuple[Text, ...], gap: str) -> Text:
+    row = Text()
+    for i, cell in enumerate(cells):
+        if i > 0:
+            row.append(gap)
+        row.append_text(cell)
+    return row
+
+
+def _format_orbit_block(hk: Housekeeping) -> tuple[list[Text], int]:
+    """Original 2x4 orbital telemetry block."""
     alt_km = hk.alt_m / 1_000.0
     period_min = hk.period_s / 60.0
     speed_km_s = hk.speed_m_s / 1_000.0
@@ -75,36 +84,101 @@ def _format_telemetry(hk: Housekeeping, width: int) -> Text:
     lon_hem = "E" if hk.lon_deg >= 0 else "W"
     in_eclipse = bool(hk.in_eclipse)
     sun_style = _AMBER if in_eclipse else _VALUE
-    col_gap = "     "
+    gap = "   "
 
-    rows = [
+    row1 = _join_row(
         (
             _format_cell("latitude", f"{abs(hk.lat_deg):6.2f}°", lat_hem, 11, _VALUE),
             _format_cell("altitude", f"{alt_km:6.1f}", "km ", 10, _VALUE),
             _format_cell("speed", f"{speed_km_s:5.2f}", "km/s", 7, _VALUE),
             _format_cell("met", f"{_format_met(hk.met_s):<12}", "", 5, _VALUE),
         ),
+        gap,
+    )
+    row2 = _join_row(
         (
             _format_cell("longitude", f"{abs(hk.lon_deg):6.2f}°", lon_hem, 11, _VALUE),
             _format_cell("period", f"{period_min:6.2f}", "min", 10, _VALUE),
             _format_cell("orbit", f"{hk.orbit_num:>5}", "    ", 7, _VALUE),
             _format_cell("sun", f"{'eclipse' if in_eclipse else 'sunlit':<12}", "", 5, sun_style),
         ),
-    ]
+        gap,
+    )
+    block_w = max(len(row1.plain), len(row2.plain))
+    return [row1, row2], block_w
+
+
+def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
+    """2x2 electrical power telemetry block."""
+    soc_pct = hk.battery_soc * 100.0
+    bat_style = _AMBER if hk.battery_soc < 0.30 else _VALUE
+    net_w = hk.array_power_w - hk.load_power_w
+    if net_w > 0.5:
+        net_val = f"+{net_w:.0f}"
+        net_style = _ACCENT
+    elif net_w < -0.5:
+        net_val = f"{net_w:.0f}"
+        net_style = _AMBER
+    else:
+        net_val = "0"
+        net_style = _VALUE
+    gap = "   "
+
+    row1 = _join_row(
+        (
+            _format_cell("battery", f"{soc_pct:5.1f}", "%", 9, bat_style),
+            _format_cell("load", f"{hk.load_power_w:5.0f}", "W", 6, _VALUE),
+        ),
+        gap,
+    )
+    row2 = _join_row(
+        (
+            _format_cell("arrays", f"{hk.array_power_w:5.0f}", "W", 9, _VALUE),
+            _format_cell("net", f"{net_val:>5}", "W", 6, net_style),
+        ),
+        gap,
+    )
+    block_w = max(len(row1.plain), len(row2.plain))
+    return [row1, row2], block_w
+
+
+def _format_telemetry(
+    hk: Housekeeping, layout_width: int, center_width: int | None = None
+) -> tuple[Text, int]:
+    """Subsystem telemetry groups driven by fsw Housekeeping, centred beneath the map.
+
+    Uses layout_width to decide side-by-side vs stacked, and center_width (defaults
+    to layout_width) for horizontal centring so reserved and rendered row counts match.
+    """
+    orbit_lines, orbit_w = _format_orbit_block(hk)
+    power_lines, power_w = _format_power_block(hk)
+    divider = "   │   "
+    pad_w = layout_width if center_width is None else center_width
 
     out = Text()
-    for i, cols in enumerate(rows):
-        row_len = sum(len(c.plain) for c in cols) + (len(cols) - 1) * len(col_gap)
-        left_pad = max(0, (width - row_len) // 2)
+    if orbit_w + len(divider) + power_w <= layout_width:
+        total_w = orbit_w + len(divider) + power_w
+        left_pad = max(0, (pad_w - total_w) // 2)
+        for i, (left, right) in enumerate(zip(orbit_lines, power_lines, strict=True)):
+            out.append(" " * left_pad)
+            out.append_text(left)
+            out.append(divider, style="#3b4659")
+            out.append_text(right)
+            if i < len(orbit_lines) - 1:
+                out.append("\n")
+        return out, len(orbit_lines)
 
-        out.append(" " * left_pad)
-        for j, cell in enumerate(cols):
-            if j > 0:
-                out.append(col_gap)
-            out.append_text(cell)
-        if i < len(rows) - 1:
+    # Narrow terminal fallback: stack power cleanly below orbit
+    lines = [*orbit_lines, Text(""), *power_lines]
+    block_w = max(orbit_w, power_w)
+    left_pad = max(0, (pad_w - block_w) // 2)
+    for i, line in enumerate(lines):
+        if line.plain:
+            out.append(" " * left_pad)
+            out.append_text(line)
+        if i < len(lines) - 1:
             out.append("\n")
-    return out
+    return out, len(lines)
 
 
 class KestrelApp(App[None]):
@@ -128,7 +202,7 @@ class KestrelApp(App[None]):
         margin-bottom: 1;
     }
     #telemetry {
-        height: 2;
+        height: auto;
         margin-top: 1;
     }
     #spacer {
@@ -225,13 +299,16 @@ class KestrelApp(App[None]):
             hk = self.sim.sync_fsw()
         width = max(60, self.size.width - 4)
 
-        # Everything except the map, with its spacing, takes 10 rows
-        map_cols, map_rows = map_size(width, max(12, self.size.height - 10))
+        telemetry, telem_rows = _format_telemetry(hk, width)
+
+        # Chrome outside the map: padding(2) + header(2) + map margin(1) + telem margin(1) + keys(2)
+        map_cols, map_rows = map_size(width, max(12, self.size.height - (8 + telem_rows)))
 
         self.query_one("#header", Static).update(
             _format_header(self.config.name, self.mode, self.warp, hk, map_cols)
         )
-        self.query_one("#telemetry", Static).update(_format_telemetry(hk, map_cols))
+        telemetry, _ = _format_telemetry(hk, width, center_width=map_cols)
+        self.query_one("#telemetry", Static).update(telemetry)
 
         # In LIVE the map only changes every few seconds, so skip the redraw when it is identical
         world_map = render_ground_track(

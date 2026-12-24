@@ -18,6 +18,7 @@ from world.orbit import (
     orbital_period,
     rk4_step,
 )
+from world.power import PowerConfig, PowerState, nadir_deck_normal, solar_array_power, step_power
 from world.sun import is_in_eclipse, mean_sun_ra, sun_direction_eci
 
 type RunMode = Literal["live", "scenario"]
@@ -111,6 +112,21 @@ class Simulation:
             raan_rad=raan,
         )
 
+        self.power_config = PowerConfig()
+        init_sun = sun_direction_eci(self.utc)
+        init_eclipsed = is_in_eclipse(self.state, init_sun)
+        init_array_w = solar_array_power(
+            nadir_deck_normal(self.state),
+            init_sun,
+            init_eclipsed,
+            self.power_config.peak_array_w,
+        )
+        self.power = PowerState(
+            battery_energy_j=0.80 * self.power_config.battery_capacity_j,
+            array_power_w=init_array_w,
+            load_power_w=self.power_config.bus_load_w,
+        )
+
     def sense(self, tick: int) -> SensorTick:
         """Read spacecraft hardware sensors at the current physical state."""
         lat, lon, alt = eci_to_geodetic(self.state, self.utc)
@@ -120,7 +136,7 @@ class Simulation:
             + self.state.vz * self.state.vz
         )
         in_eclipse = is_in_eclipse(self.state, sun_direction_eci(self.utc))
-        # Placeholder power & thermal readings until world/power.py and world/thermal.py land
+        # Thermal readings are placeholders until world/thermal.py lands
         return SensorTick(
             tick=tick,
             utc_s=self.utc.timestamp(),
@@ -129,9 +145,9 @@ class Simulation:
             alt_m=alt,
             speed_m_s=speed,
             sun_visible=0 if in_eclipse else 1,
-            array_power_w=0.0 if in_eclipse else 300.0,
-            battery_soc=0.80,
-            load_power_w=100.0,
+            array_power_w=self.power.array_power_w,
+            battery_soc=self.power.soc(self.power_config),
+            load_power_w=self.power.load_power_w,
             bus_temp_c=18.0,
             battery_temp_c=10.0,
             panel_temp_c=20.0,
@@ -153,15 +169,35 @@ class Simulation:
         return hk
 
     def step(self, steps: int = 1) -> None:
-        """Advance the simulation by 'steps' fixed 1-second RK4 ticks.
+        """Advance the simulation by 'steps' fixed 1-second ticks.
 
-        When an FswLink is attached, each tick steps physics by 1 s, reads sensors
-        at the new state, and exchanges packets with fsw in lockstep (storing
-        last_cmd for heaters once power & thermal arrive).
+        Each tick advances orbital mechanics and electrical power (applying the
+        latest heater commands from fsw), then exchanges sensors and replies in
+        lockstep when an FswLink is attached.
         """
         for _ in range(steps):
             self.state = rk4_step(self.state, 1.0, accel_fn=gravity_accel)
             self.utc += timedelta(seconds=1)
+
+            sun_dir = sun_direction_eci(self.utc)
+            in_eclipse = is_in_eclipse(self.state, sun_dir)
+            array_w = solar_array_power(
+                nadir_deck_normal(self.state),
+                sun_dir,
+                in_eclipse,
+                self.power_config.peak_array_w,
+            )
+            bat_heater = bool(self.last_cmd.battery_heater_on) if self.last_cmd else False
+            tank_heater = bool(self.last_cmd.tank_heater_on) if self.last_cmd else False
+            self.power = step_power(
+                self.power,
+                self.power_config,
+                array_w=array_w,
+                battery_heater_on=bat_heater,
+                tank_heater_on=tank_heater,
+                dt=1.0,
+            )
+
             self.tick += 1
             if self._fsw is not None:
                 hk, cmd = self._fsw.step(self.sense(self.tick))
