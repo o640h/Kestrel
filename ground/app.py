@@ -142,6 +142,47 @@ def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
     return [row1, row2], block_w
 
 
+def _format_thermal_block(hk: Housekeeping) -> tuple[list[Text], int]:
+    """2x2 thermal telemetry block (bus, battery, panels, tank in deg C)."""
+    bat_style = _AMBER if hk.battery_temp_c < 5.0 else _VALUE
+    tank_style = _AMBER if hk.tank_temp_c < -5.0 else _VALUE
+    gap = "   "
+
+    row1 = _join_row(
+        (
+            _format_cell("bus", f"{hk.bus_temp_c:5.1f}", "°C", 9, _VALUE),
+            _format_cell("panels", f"{hk.panel_temp_c:5.1f}", "°C", 8, _VALUE),
+        ),
+        gap,
+    )
+    row2 = _join_row(
+        (
+            _format_cell("battery", f"{hk.battery_temp_c:5.1f}", "°C", 9, bat_style),
+            _format_cell("tank", f"{hk.tank_temp_c:5.1f}", "°C", 8, tank_style),
+        ),
+        gap,
+    )
+    block_w = max(len(row1.plain), len(row2.plain))
+    return [row1, row2], block_w
+
+
+def _merge_side_by_side(
+    blocks: list[tuple[list[Text], int]], divider: str
+) -> tuple[list[Text], int]:
+    """Join equal-height blocks horizontally with a subtle vertical divider."""
+    rows = len(blocks[0][0])
+    merged: list[Text] = []
+    for r in range(rows):
+        line = Text()
+        for idx, (lines, _) in enumerate(blocks):
+            if idx > 0:
+                line.append(divider, style="#3b4659")
+            line.append_text(lines[r])
+        merged.append(line)
+    total_w = sum(w for _, w in blocks) + (len(blocks) - 1) * len(divider)
+    return merged, total_w
+
+
 def _format_telemetry(
     hk: Housekeeping, layout_width: int, center_width: int | None = None
 ) -> tuple[Text, int]:
@@ -150,35 +191,36 @@ def _format_telemetry(
     Uses layout_width to decide side-by-side vs stacked, and center_width (defaults
     to layout_width) for horizontal centring so reserved and rendered row counts match.
     """
-    orbit_lines, orbit_w = _format_orbit_block(hk)
-    power_lines, power_w = _format_power_block(hk)
+    orbit = _format_orbit_block(hk)
+    power = _format_power_block(hk)
+    thermal = _format_thermal_block(hk)
     divider = "   │   "
     pad_w = layout_width if center_width is None else center_width
 
-    out = Text()
-    if orbit_w + len(divider) + power_w <= layout_width:
-        total_w = orbit_w + len(divider) + power_w
-        left_pad = max(0, (pad_w - total_w) // 2)
-        for i, (left, right) in enumerate(zip(orbit_lines, power_lines, strict=True)):
-            out.append(" " * left_pad)
-            out.append_text(left)
-            out.append(divider, style="#3b4659")
-            out.append_text(right)
-            if i < len(orbit_lines) - 1:
-                out.append("\n")
-        return out, len(orbit_lines)
+    all_w = orbit[1] + power[1] + thermal[1] + 2 * len(divider)
+    bus_w = power[1] + thermal[1] + len(divider)
 
-    # Narrow terminal fallback: stack power cleanly below orbit
-    lines = [*orbit_lines, Text(""), *power_lines]
-    block_w = max(orbit_w, power_w)
-    left_pad = max(0, (pad_w - block_w) // 2)
-    for i, line in enumerate(lines):
-        if line.plain:
+    if all_w <= layout_width:
+        bands = [_merge_side_by_side([orbit, power, thermal], divider)]
+    elif bus_w <= layout_width:
+        bands = [orbit, _merge_side_by_side([power, thermal], divider)]
+    else:
+        bands = [orbit, power, thermal]
+
+    out = Text()
+    line_count = 0
+    for b_idx, (lines, band_w) in enumerate(bands):
+        if b_idx > 0:
+            out.append("\n\n")
+            line_count += 1
+        left_pad = max(0, (pad_w - band_w) // 2)
+        for r_idx, line in enumerate(lines):
+            if r_idx > 0:
+                out.append("\n")
             out.append(" " * left_pad)
             out.append_text(line)
-        if i < len(lines) - 1:
-            out.append("\n")
-    return out, len(lines)
+            line_count += 1
+    return out, line_count
 
 
 class KestrelApp(App[None]):

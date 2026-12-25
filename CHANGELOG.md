@@ -1,5 +1,12 @@
 # Changelog
 
+## 25/12/26
+
+### Added
+
+- Lumped-node thermal model (`world/thermal.py`) with Stefan–Boltzmann single-node steady-state verification and a 4-node coupled bus network (`bus`, `battery`, `panels`, `tank`) using altitude-dependent Earth view factor, wired through `Simulation` → Rust `fsw` → `ground` console.
+- Reference spacecraft budget (`missions/spacecraft.toml`) grounded in published smallsat, NASA SOTA, AZUR, NIST, and Hall thruster figures.
+
 ## 24/12/26
 
 ### Added

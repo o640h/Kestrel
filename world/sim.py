@@ -20,6 +20,7 @@ from world.orbit import (
 )
 from world.power import PowerConfig, PowerState, nadir_deck_normal, solar_array_power, step_power
 from world.sun import is_in_eclipse, mean_sun_ra, sun_direction_eci
+from world.thermal import ThermalConfig, ThermalState, step_thermal
 
 type RunMode = Literal["live", "scenario"]
 
@@ -126,6 +127,8 @@ class Simulation:
             array_power_w=init_array_w,
             load_power_w=self.power_config.bus_load_w,
         )
+        self.thermal_config = ThermalConfig()
+        self.thermal = ThermalState()
 
     def sense(self, tick: int) -> SensorTick:
         """Read spacecraft hardware sensors at the current physical state."""
@@ -136,7 +139,6 @@ class Simulation:
             + self.state.vz * self.state.vz
         )
         in_eclipse = is_in_eclipse(self.state, sun_direction_eci(self.utc))
-        # Thermal readings are placeholders until world/thermal.py lands
         return SensorTick(
             tick=tick,
             utc_s=self.utc.timestamp(),
@@ -149,10 +151,10 @@ class Simulation:
             battery_soc=self.power.soc(self.power_config),
             load_power_w=self.power.load_power_w,
             shunted_power_w=self.power.shunted_power_w,
-            bus_temp_c=18.0,
-            battery_temp_c=10.0,
-            panel_temp_c=20.0,
-            tank_temp_c=12.0,
+            bus_temp_c=self.thermal.bus_c,
+            battery_temp_c=self.thermal.battery_c,
+            panel_temp_c=self.thermal.panel_c,
+            tank_temp_c=self.thermal.tank_c,
         )
 
     def attach_fsw(self, fsw: FswLink) -> Housekeeping:
@@ -182,8 +184,9 @@ class Simulation:
 
             sun_dir = sun_direction_eci(self.utc)
             in_eclipse = is_in_eclipse(self.state, sun_dir)
+            deck_normal = nadir_deck_normal(self.state)
             array_w = solar_array_power(
-                nadir_deck_normal(self.state),
+                deck_normal,
                 sun_dir,
                 in_eclipse,
                 self.power_config.peak_array_w,
@@ -197,6 +200,28 @@ class Simulation:
                 battery_heater_on=bat_heater,
                 tank_heater_on=tank_heater,
                 dt=1.0,
+            )
+            alt_m = (
+                math.sqrt(
+                    self.state.x * self.state.x
+                    + self.state.y * self.state.y
+                    + self.state.z * self.state.z
+                )
+                - R_EARTH
+            )
+            self.thermal = step_thermal(
+                self.thermal,
+                self.thermal_config,
+                deck_normal=deck_normal,
+                sun_dir=sun_dir,
+                in_eclipse=in_eclipse,
+                array_power_w=array_w,
+                bus_load_w=self.power_config.bus_load_w,
+                battery_heater_w=self.power_config.battery_heater_w if bat_heater else 0.0,
+                tank_heater_w=self.power_config.tank_heater_w if tank_heater else 0.0,
+                dt=1.0,
+                altitude_m=alt_m,
+                shunted_power_w=self.power.shunted_power_w,
             )
 
             self.tick += 1

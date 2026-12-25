@@ -12,7 +12,7 @@ class PowerConfig:
 
     peak_array_w: float = 530.0  # 1.9m^2 top-deck cells facing sun
     battery_capacity_j: float = 1_000.0 * 3_600.0  # 1.0 kWh = 3.6 MJ
-    bus_load_w: float = 100.0  # nominal avionics + comms bus load
+    bus_load_w: float = 60.0  # nominal avionics + comms bus load (spacecraft.toml)
     battery_heater_w: float = 15.0  # battery heater power when on
     tank_heater_w: float = 10.0  # propellant tank heater power when on
 

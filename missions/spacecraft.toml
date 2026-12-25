@@ -1,0 +1,199 @@
+# Kestrel reference spacecraft budget
+#
+# REFERENCE ONLY: not yet loaded by `world/`. Values get wired in as each subsystem lands.
+# Baseline is the 525 km, 10:30 SSO craft. Keys starting `vleo_` are the optional branch:
+# park at 300 km, dive to 250 km.
+#
+# Units are SI, with the unit as the key suffix (`_j_k` = J/K, `_w_k` = W/K, `_kg_m3` = kg/m^3).
+# Angles are in rad and temperatures in K. `_frac`, `_ratio` and `_count` are dimensionless.
+#
+# Every comment starts with where the number comes from:
+#   [pub]  published figure, or a choice inside the published range quoted
+#   [calc] worked out from other values in this file
+#   [est]  engineering estimate: no published source found, so treat as a placeholder
+#   [doc]  existing Kestrel design choice (docs/Kestrel.md), kept as is
+#
+# Sources:
+#   SoA       NASA Small Spacecraft Technology State of the Art, May 2026 web edition
+#   eoPortal  eoportal.org pages for SkySat, RapidEye, Deimos-1 and Starlink
+#   SSTL      SSTL-Micro platform datasheet (100 kg class, quoted for 550 km 10:30 SSO)
+#   AZUR      AZUR SPACE 3G30-Advanced (4x8) cell datasheet, 11 Apr 2025
+#   TUD       TU Dresden 200 W krypton Hall thruster, IEPC-2019-634, Table 2
+#   NIST      NIST Chemistry WebBook, krypton fluid properties
+#   DSMC      arXiv 2604.21943, GOCE-like and CHAMP-like drag coefficients
+#   MT        MT Aerospace xenon tank family (S-XTA-60, XS-XTA-7L)
+#   Simera    Simera Sense MultiScape100 CIS (satsearch, satcatalog)
+
+[mass]
+wet_mass_kg = 120.0               # [doc] SkySat 83-110, RapidEye 156, Deimos-1 88 (eoPortal)
+dry_mass_kg = 115.0               # [calc] sum of the lines below, growth margin included
+propellant_mass_kg = 5.0          # [doc] krypton; the 190 m/s budget needs ~2.3 kg at 1000 s
+structure_kg = 26.0               # [est] 23% of dry mass; a published ~70 kg LEO study used 15%
+solar_array_kg = 14.0             # [calc] 1.9 m^2 at 7.2 kg/m^2 (Sparkwing 309 W, 39 W/kg, SoA)
+battery_kg = 8.0                  # [calc] 1 kWh at 125 Wh/kg; SoA packs 58-178 Wh/kg
+power_electronics_kg = 4.0        # [pub] SoA PCDUs of 1-1.5 kW: 1.6-3.3 kg, plus array regulation
+harness_kg = 6.0                  # [est] ~5% of dry mass
+avionics_kg = 4.0                 # [est] redundant computer, recorder and GNSS receiver
+adcs_kg = 9.0                     # [calc] 4 wheels at 1.4, 3 torquers at 0.5, sensors ~1.5; SoA parts
+comms_kg = 3.0                    # [pub] SoA X-band transmitters 0.2-1.6, S-band 0.1-0.4, + antennas
+propulsion_dry_kg = 6.5           # [est] thruster 1.2 (BHT-200, SoA) + PPU + feed; tank listed apart
+tank_kg = 3.5                     # [pub] MT XS-XTA-7L: <= 3.5 kg for 7 L
+thermal_kg = 3.0                  # [est] ~3% of dry mass; that ~70 kg study used 4%
+payload_kg = 5.0                  # [est] 1.1 kg camera (Simera) + fold mirror, baffle, processor
+growth_margin_kg = 23.0           # [pub] 25% of the lines above; AIAA-style 20%, NASA study average 37%
+vleo_wet_mass_kg = 129.5          # [calc] 115 kg dry, tank swapped for the 6 kg one, + 12 kg krypton
+vleo_propellant_mass_kg = 12.0    # [calc] holds 250 km for ~1.5 average years, or 300 km for ~4.4
+vleo_tank_kg = 6.0                # [est] 17 L at 0.20 (S-XTA-60) to 0.50 kg/L (XS-XTA-7L), MT
+duct_volume_m3 = 0.1428           # [calc] 1.2 x 0.7 x 0.17 m outer volume
+duct_bulk_density_kg_m3 = 840.0   # [calc] HIGH: 120 kg / duct volume; about 2.5-4.6x flown craft
+reference_bulk_density_kg_m3 = 320.0 # [pub] RapidEye 182, SkySat 288-322, Deimos-1 331 (eoPortal sizes)
+equipment_volume_m3 = 0.076       # [est] summed unit volumes with a 9.7 L tank envelope
+equipment_fill_frac = 0.53        # [calc] tight but plausible for the 5 kg baseline
+vleo_equipment_volume_m3 = 0.088  # [est] as above, with two slim tanks taking 21.5 L
+vleo_equipment_fill_frac = 0.61   # [calc] fits the same duct; 25 kg would have filled 78%
+
+[geometry]
+body_length_m = 1.2               # [doc] compare RapidEye 1.17, SkySat 0.8-0.95 (eoPortal)
+body_width_m = 0.7                # [doc] compare RapidEye 0.94, SkySat 0.6 (eoPortal)
+body_thickness_m = 0.17           # [doc] flat like Starlink v1; limits tank and telescope diameter
+wing_span_m = 2.0                 # [doc] tip to tip, including the 0.7 m body
+deck_area_m2 = 2.1                # [doc] whole top surface: 0.84 body + 1.26 wings
+solar_array_area_m2 = 1.9         # [doc] panel area with cells, 90% of the deck
+wetted_area_m2 = 4.6              # [calc] deck both sides + body side walls; sets skin friction
+drag_area_edge_on_m2 = 0.25       # [doc] body 0.12 + spine, wing edges, fairings; GOCE 1.1 (ESA)
+drag_area_pitched_m2 = 2.1        # [doc] full deck facing the flow
+drag_coefficient_edge_on_ratio = 3.4 # [pub] slender: CHAMP-like 3.35, GOCE-like 4.00 (DSMC), not 2.2
+drag_coefficient_pitched_ratio = 2.2 # [pub] blunt plate: usual 2.2; cubes 2.4-2.6 (DSMC)
+inertia_roll_kg_m2 = 14.0         # [calc] about the nose axis; box + 20 kg of wings, +/-30%
+inertia_pitch_kg_m2 = 14.0        # [calc] about the span axis; same model
+inertia_yaw_kg_m2 = 27.0          # [calc] about the deck normal; largest, so level flight is unstable
+
+[power]
+array_area_m2 = 1.9               # [doc] same as geometry.solar_array_area_m2
+cell_efficiency_bol_frac = 0.295  # [pub] AZUR 29.5% bare, 29.2% with coverglass; SoA 28-32%
+array_efficiency_bol_frac = 0.205 # [calc] 530 W / (1.9 m^2 x 1361 W/m^2); Sparkwing panel 0.206
+array_peak_bol_w = 530.0          # [doc] at 28 C, facing the Sun; 279 W/m^2, Sparkwing 281 (SoA)
+array_hot_factor_frac = 0.925     # [calc] AZUR temperature coefficients at 60 C; 0.88 at 80 C
+array_peak_hot_bol_w = 490.0      # [calc] 530 x 0.925: what the bus sees from a warm deck
+array_eol_factor_frac = 0.90      # [pub] AZUR 0.93 at 5E14, 0.89 at 1E15 e-/cm^2, for ~5 years
+array_peak_hot_eol_w = 441.0      # [calc] 490 x 0.90
+orbit_average_flat_bol_w = 149.0  # [calc] 161 W from world/ x 0.925; SkySat 120, SSTL payload 63
+orbit_average_flat_eol_w = 134.0  # [calc] 149 x 0.90
+pcdu_efficiency_frac = 0.95       # [pub] SoA power units 0.85-0.98
+battery_capacity_j = 3_600_000.0  # [doc] 1 kWh; roomy next to SSTL's 28 V, 18 Ah (0.50 kWh)
+battery_charge_efficiency_frac = 0.95 # [pub] 0.95 x 0.96 = 0.91 round trip, as measured in LEO cycling
+battery_discharge_efficiency_frac = 0.96 # [pub] other half of that 0.91; SoA quotes 0.80-0.95 overall
+battery_max_depth_of_discharge_frac = 0.30 # [pub] LEO practice is under 30% at ~5500 cycles a year
+bus_load_w = 60.0                 # [est] units summed; 100 W is a cautious cap, Deimos-1 ran on 12
+imager_load_w = 25.0              # [est] 5.8 W camera (Simera) + processor, storage, heaters
+imager_standby_w = 2.5            # [pub] Simera idle or readout power
+x_band_load_w = 25.0              # [est] DC input for 2 W RF; no DC figure was found in datasheets
+thruster_load_w = 200.0           # [doc] PPU input while firing; BHT-200 takes 250 W (SoA)
+battery_heater_w = 15.0           # [doc] on/off heater; holds the battery above 5 C in world/thermal.py
+tank_heater_w = 10.0              # [doc] on/off heater; rarely needed for krypton, see [thermal]
+
+[thermal]
+bus_capacity_j_k = 65_000.0       # [calc] 66-90 kg at 700-900 J/kg/K; aluminium is ~900
+battery_capacity_j_k = 8_000.0    # [pub] 8 kg at 960-1040 J/kg/K, measured on 18650 cells (OSTI)
+panel_capacity_j_k = 12_600.0     # [calc] 14 kg at ~900 J/kg/K
+tank_capacity_j_k = 4_050.0       # [calc] 3.5 kg shell at 900 + 5 kg krypton at cv 180 (NIST)
+vleo_tank_capacity_j_k = 7_560.0  # [calc] 6 kg shell + 12 kg krypton, same method
+bus_radiator_area_m2 = 0.25       # [est] underside patch sized for ~13 C at a 60 W load
+bus_radiator_emissivity_ratio = 0.80 # [est] typical silvered-FEP radiator tape
+bus_radiator_absorptivity_ratio = 0.09 # [pub] silvered FEP 0.07-0.09 when new (SoA table 7-4)
+bus_eps_area_m2 = 0.20            # [calc] 0.25 x 0.80; everything else is under insulation
+battery_eps_area_m2 = 0.04        # [est] insulated box with small cold leak so battery heater cycles in eclipse
+panel_front_emissivity_ratio = 0.84 # [pub] CMX/CMG coverglass, > 0.84 (satcatalog)
+panel_back_emissivity_ratio = 0.85 # [est] painted or bare composite wing underside
+panel_eps_area_m2 = 2.67          # [calc] 1.9 x 0.84 front + 1.26 x 0.85 wing underside
+panel_absorptivity_ratio = 0.91   # [pub] AZUR <= 0.91 with coverglass; subtract array power separately
+tank_eps_area_m2 = 0.02           # [est] insulated tank inside the duct
+g_bus_panel_w_k = 0.35            # [doc] needs isolators: eight bare #8 bolts give ~2.1 (SoA 7-6)
+g_bus_battery_w_k = 0.85          # [doc] about three #8 joints at 0.26 each (SoA table 7-6)
+g_bus_tank_w_k = 0.30             # [est] low-conductance straps
+bus_min_k = 263.15                # [est] -10 C; COTS parts are rated -40 to +85 C (SoA)
+bus_max_k = 323.15                # [est] +50 C; same COTS rating, with margin
+battery_charge_min_k = 273.15     # [pub] 0 C: never charge Li-ion below this (SoA table 3-6)
+battery_charge_max_k = 318.15     # [pub] +45 C (SoA table 3-6)
+battery_discharge_min_k = 253.15  # [pub] -20 C (SoA table 3-6)
+battery_discharge_max_k = 333.15  # [pub] +60 C (SoA table 3-6)
+battery_heater_on_k = 278.15      # [est] +5 C: 5 K above the charging limit
+battery_heater_off_k = 281.15     # [est] +8 C: 3 K of hysteresis
+panel_min_k = 173.15              # [est] -100 C; the current model reaches about -50 C in eclipse
+panel_max_k = 383.15              # [est] +110 C; AZUR coefficients are given up to 140 C
+tank_min_k = 263.15               # [est] -10 C, set by valves; krypton stays a gas above 209 K (NIST)
+tank_max_k = 323.15               # [calc] +50 C: a full tank then reaches ~183 bar (NIST)
+tank_heater_on_k = 268.15         # [est] -5 C: 5 K above the valve limit
+tank_heater_off_k = 271.15        # [est] -2 C: 3 K of hysteresis
+
+[comms]
+s_band_uplink_hz = 2.05e9         # [pub] space operations uplink band, 2025-2110 MHz (SoA radios)
+s_band_downlink_hz = 2.25e9       # [pub] downlink band, 2200-2290 MHz (SoA radios)
+s_band_tx_rf_w = 2.0              # [pub] SoA S-band radios 0.5-5 W, mostly 27-33 dBm
+s_band_uplink_bps = 19_200.0      # [pub] SSTL standard; 600 kbps is an option
+s_band_downlink_bps = 2_000_000.0 # [pub] SSTL option; its standard rate is 38.4 kbps
+x_band_downlink_hz = 8.2e9        # [pub] Earth observation downlink band, 8025-8400 MHz (SoA)
+x_band_tx_rf_w = 2.0              # [pub] SoA X-band transmitters 0.5-5 W, mostly 27-33 dBm
+x_band_downlink_bps = 140_000_000.0 # [pub] SSTL up to 140; RapidEye 80, SkySat 450-470 Mbps
+x_band_antenna_gain_ratio = 15.8  # [pub] 12 dBi, a 2x2 patch; SoA patches span 6-26 dBi
+s_band_elevation_mask_rad = 0.0873 # [doc] 5 degrees
+x_band_elevation_mask_rad = 0.1745 # [doc] 10 degrees; more link margin for the fast downlink
+recorder_capacity_bit = 1.92e12   # [pub] SSTL 240 GB; SkySat 768 GB
+
+[propulsion]
+thruster_input_power_w = 200.0    # [doc] PPU input; SoA small Hall thrusters 60-400 W
+ppu_efficiency_frac = 0.92        # [pub] Astra measured 0.94 in orbit for the whole system (SoA)
+thrust_n = 0.0085                 # [pub] TUD 9.8 mN at 202 W discharge; Halo Kr 12 mN at 300 W (SoA)
+specific_impulse_s = 1000.0       # [pub] Halo Kr 900, Astra Kr 1300 (SoA); TUD 1332 is anode-only
+total_efficiency_frac = 0.208     # [calc] T x Isp x g0 / 2P; Halo Kr 0.18, Astra Kr 0.29
+mass_flow_kg_s = 8.67e-7          # [calc] thrust / (Isp x g0), cathode flow included
+tank_volume_m3 = 0.0070           # [calc] 5 kg at 714 kg/m^3 (NIST, 150 bar, 20 C)
+tank_pressure_pa = 1.5e7          # [pub] 150 bar at 20 C, full; best titanium-tank point ~179 bar
+tank_max_pressure_pa = 1.87e7     # [pub] MT S-XTA-60 rating, 187 bar; covers a full tank at 50 C
+tank_outer_diameter_m = 0.15      # [calc] largest that fits; the 7 L MT tank is 0.242 m, too wide
+delta_v_available_m_s = 417.0     # [calc] rocket equation, 120 to 115 kg; the budget is 190
+total_impulse_n_s = 49_000.0      # [calc] 5 kg x Isp x g0; BHT-200 has shown 84 kN s (SoA)
+vleo_park_altitude_m = 300_000.0  # [doc] cheap waiting altitude; GOCE flew at ~255 km (ESA)
+vleo_dive_altitude_m = 250_000.0  # [doc] imaging altitude; the climb back costs ~29 m/s
+vleo_park_drag_n = 0.00085        # [calc] a third of the 250 km figure; recheck with the Phase 4 atmosphere
+vleo_park_duty_frac = 0.10        # [calc] average density; ~0.31 near solar maximum
+vleo_tank_volume_m3 = 0.0168      # [calc] 12 kg at 714 kg/m^3; two cylinders ~0.55 m long
+vleo_tank_pressure_pa = 1.5e7     # [calc] same fill condition as the baseline
+vleo_drag_n = 0.00256             # [calc] at 250 km: 1e-10 kg/m^3, Cd 3.4, 0.25 m^2
+vleo_propellant_rate_kg_s = 2.61e-7 # [calc] at 250 km: ~8.2 kg a year average, ~25 near solar maximum
+vleo_thruster_duty_frac = 0.30    # [calc] at 250 km, average density; ~0.93 near solar maximum
+vleo_total_impulse_n_s = 118_000.0 # [calc] 1.4x the BHT-200's demonstrated 84 kN s; Halo Kr claims > 175
+
+[adcs]
+wheel_count = 4                   # [pub] pyramid with one spare; RapidEye also flew four
+wheel_max_torque_n_m = 0.1        # [pub] Rocket Lab RW4-1.0; SoA 0.00023-0.3
+wheel_max_momentum_n_m_s = 1.0    # [pub] Rocket Lab RW4-1.0; SoA 0.0005-8; a 30 deg/60 s slew takes 0.48
+magnetorquer_count = 3            # [pub] one per axis
+magnetorquer_dipole_a_m2 = 15.0   # [pub] ZARM MT15-1, 0.4-0.55 kg; SoA 0.15-15, up to 48 listed
+residual_dipole_a_m2 = 1.0        # [est] none found for 100 kg craft; CubeSats measure 0.02-0.14
+star_tracker_cross_noise_rad = 2.91e-5 # [pub] 6 arcsec, Blue Canyon NST; SoA 1-30
+star_tracker_roll_noise_rad = 1.94e-4 # [pub] 40 arcsec about the boresight, same unit
+gyro_bias_stability_rad_s = 1.45e-6 # [pub] 0.3 deg/h, Safran STIM300 (SoA)
+gyro_random_walk_rad_sqrt_s = 4.36e-5 # [pub] 0.15 deg/sqrt(h), STIM300 (SoA)
+sun_sensor_accuracy_rad = 8.73e-3 # [pub] 0.5 degrees, 3 sigma; SoA 0.1-5
+magnetometer_resolution_t = 8.0e-9 # [pub] 8 nT, NewSpace NMRM; SoA 1-25 nT
+magnetometer_bias_t = 2.0e-7      # [est] stray field from the craft itself; dominates the resolution
+gnss_position_accuracy_m = 5.0    # [pub] SSTL 5 m; SoA 1.5-15
+gnss_velocity_accuracy_m_s = 0.10 # [pub] SSTL 10 cm/s
+pointing_knowledge_rad = 8.73e-4  # [pub] 0.05 degrees with a star tracker (SSTL)
+pointing_control_rad = 1.75e-3    # [pub] 0.1 degrees (SSTL), RapidEye 0.2; ~0.9 km on the ground
+safe_mode_pointing_rad = 4.36e-2  # [pub] 2.5 degrees on Sun sensors alone (SSTL)
+
+[payload]
+imager_mass_kg = 5.0              # [est] same as mass.payload_kg; the camera alone is 1.1 (Simera)
+imager_power_w = 25.0             # [est] same as power.imager_load_w; the doc's 60 W suits a larger one
+imager_aperture_max_m = 0.098     # [pub] Simera case is 98 x 98 x 176 mm; a 0.2 m class won't fit
+ground_sample_distance_m = 4.99   # [calc] Simera 4.75 m at 500 km, scaled to 525; RapidEye 6.5
+swath_m = 20_400.0                # [calc] Simera 19.4 km at 500 km, scaled; SkySat 5.5-8, RapidEye 77
+spectral_band_count = 7           # [pub] Simera visible to near-infrared; SuperDove has 8
+coastal_blue_wavelength_m = 4.43e-7 # [pub] 443 nm, 20 nm wide on SuperDove; sees through shallow water
+pixels_across_count = 4096        # [pub] Simera detector (ESA Phi-week slides)
+sample_depth_bit = 12             # [pub] MultiScape200 listing, same product family
+raw_data_rate_bps = 484_000_000.0 # [calc] 1408 lines/s x 4096 px x 7 bands x 12 bit
+compression_ratio = 2.0           # [est] cautious lossless figure
+recorded_data_rate_bps = 242_000_000.0 # [calc] raw / 2; 1 s of imaging takes 1.7 s to downlink

@@ -141,7 +141,7 @@ Which way Kestrel points now matters, along with the trade-offs between power, i
 
 Optional, in any order, once the core (roughly Phases 1–6) works. Each is mostly a change to the mission file plus new behaviour, not a rewrite.
 
-- **VLEO:** drop to ~250 km.
+- **VLEO:** park at ~300 km and dive to ~250 km.
   - Drag becomes the main problem: constant altitude hold, propellant-limited lifetime, storms that can bring Kestrel down, differential drag, park high and dive to image, an upper-atmosphere density science product.
   - Mission file changes: altitude, a bigger tank, heavy equipment moved forward so the craft weathervanes into the airflow. Same shape.
   - [ ] **Done when:** Kestrel holds 250 km through a simulated year of average conditions, and a storm scenario is survived, or lost for reasons the event log makes clear.
@@ -263,10 +263,12 @@ At ~97.5° and 525 km that rotation matches the Sun's apparent motion (0.9856°/
 
 ### Atmosphere and Drag
 
-$$D = \tfrac{1}{2}\rho v^2 C_D A, \quad C_D \approx 2.2$$
+$$D = \tfrac{1}{2}\rho v^2 C_D A, \quad C_D \approx 2.2 \text{ (deck facing the flow)}, \; \approx 3.4 \text{ (edge-on)}$$
+
+Edge-on is higher for its frontal area because air also rubs along the long top, bottom and sides.
 
 - **Density at 525 km:** roughly $10^{-13}$–$10^{-12}$ kg/m³ from solar minimum to maximum. Drag is tens of µN at most, and Kestrel decays a few km a year on average.
-- **Density at 250 km (VLEO):** roughly $10^{-10}$ kg/m³, giving ~1.7 mN flying edge-on: about a hundred times more.
+- **Density at 250 km (VLEO):** roughly $10^{-10}$ kg/m³, giving ~2.6 mN flying edge-on: about a hundred times more.
 - **What moves it:**
   - the solar cycle, by several times over ~11 years
   - geomagnetic storms, within hours (the February 2022 storm brought down dozens of new Starlinks)
@@ -288,9 +290,9 @@ $$\Delta v_{spiral} \approx |v_1 - v_2| \qquad m_p = m\left(1 - e^{-\Delta v / v
   | Retasking manoeuvres | ~50 m/s |
   | Collision avoidance allowance | ~10 m/s |
   | Lower to ~350 km for fast re-entry | ~100 m/s |
-  | **Total** | **~190 m/s, ~1.5 kg of krypton at $I_{sp} \approx 1500$ s** |
+  | **Total** | **~190 m/s, ~2.3 kg of krypton at $I_{sp} \approx 1000$ s** |
 
-- **A ~5 kg tank** gives the baseline a wide margin. The VLEO branch needs ~25 kg. Tank size is a mission-file setting.
+- **A ~5 kg tank** gives the baseline a wide margin. The VLEO branch needs ~12 kg, or ~17 L at 150 bar. Tank size is a mission-file setting.
 - **The thruster has a minimum operating power** (~200 W), so it fires in bursts, mostly in sunlight.
 - **The dynamic part:**
   - Tank mass, pressure and temperature evolve. Pressure follows tank temperature, so thermal and propulsion are coupled. Ideal gas first, real-gas correction later.
@@ -312,10 +314,24 @@ Costs at 525 km:
 
 ### Branch: VLEO
 
-What changes at ~250 km:
+Park at ~300 km, dive to ~250 km for worthwhile targets. What changes down there:
 
-- **Drag make-up dominates:** ~430 m/s per year at average density, ~3.5 kg of krypton per year, up to ~11 kg near solar maximum. A 25 kg tank gives 2+ years even near solar maximum. Precedents: ESA's GOCE (~255 km, 2009–13) and JAXA's SLATS (down to ~167 km, 2017–19).
-- **Costs are counted in days of life,** at ~8 m/s of drag make-up per week. The planner says how many days each request costs.
+- **Drag make-up dominates:** holding 250 km costs ~620 m/s per year at average density, or ~8 kg of krypton. Near solar maximum it's about three times that. Precedents: ESA's GOCE (~255 km, 2009–13) and JAXA's SLATS (down to ~167 km, 2017–19).
+- **Why park high:** at ~300 km drag is roughly a third as strong, so waiting there is cheap.
+
+  | 200 W thruster, 12 kg of krypton | Average density | Near solar maximum |
+  | --- | --- | --- |
+  | Parked at 300 km: thruster firing | ~10% of the time | ~31% |
+  | Parked at 300 km: krypton lasts | ~4.4 years | ~1.4 years |
+  | Held at 250 km: thruster firing | ~30% of the time | ~93%, more power than the cells make |
+  | Held at 250 km: krypton lasts | ~1.5 years | ~6 months |
+
+- **Diving:** drag lowers Kestrel for free. Climbing back to 300 km costs ~29 m/s, or ~0.4 kg of krypton.
+- **Tank:** 12 kg fits the current duct as two slim cylinders (~61% full) and makes the craft ~130 kg wet. A thicker duct would hold more, but adds drag.
+- **Roll for power:** between images, roll about the nose to lean the deck towards the Sun. The nose stays in the airflow, so drag barely changes, and end-of-life power rises from ~130 W to ~165–180 W. Holding 250 km needs ~140 W, so it depends on this.
+- **Solar maximum:** stay at 300 km or climb. Holding 250 km through it would take a ~400 W thruster and a dawn–dusk orbit, whose light is poor for imaging.
+- **To check in Phase 4:** these figures use rough densities, so redo them with the real atmosphere model.
+- **Costs are counted in days of life,** at ~4 m/s of drag make-up per week at 300 km and ~12 m/s at 250 km. The planner says how many days each request costs.
 - **A live lifetime forecast** updates continuously and drops during storms.
 - **Storm drama:** a storm raises density beyond what the thruster can match at its power limit. Kestrel starts falling, burning propellant fast, and survives on margin and good decisions.
 - **Propellant-free levers:**
@@ -323,9 +339,8 @@ What changes at ~250 km:
     - Dropping and phasing are free. Climbing back still needs the thruster, so a lower, drift, climb back retask costs roughly half as much.
     - It can't change inclination or the orbital plane.
     - It works at 525 km too, but takes weeks to months. Planet phases its imaging constellation this way.
-  - **Pitch as the drag control:** fly edge-on for low drag (~0.25 m²), or pitch the nose up so the flow meets the whole deck (~2.1 m², about 9× the drag). Angles in between give graded drag. There's no array drive, so this trades directly against pointing the cells at the Sun and the imager at the ground.
+  - **Pitch as the drag control:** fly edge-on for low drag (~0.25 m²), or pitch the nose up so the flow meets the whole deck (~2.1 m², about 5× the drag). Angles in between give graded drag. There's no array drive, so this trades directly against pointing the cells at the Sun and the imager at the ground.
   - **Holding pitch-up** fights aerodynamic torque, which fills the wheels faster than magnetorquers can dump, so it's done in bursts.
-  - **Park high, dive to image:** at ~300 km drag is roughly a third of what it is at 250 km. Wait there cheaply and only drop for a worthwhile target.
 - **Secondary science:** upper-atmosphere density, which comes free because the drag controller has to estimate it anyway.
 
 ### Power, Thermal, Attitude, Contact
@@ -377,31 +392,33 @@ $$\mathbf F_i = -\tfrac12 \rho v^2 C_D A_i (\hat n_i\cdot\hat u)\,\hat u, \qquad
 
 - **Body:** a flat duct 1.2 m long × 0.7 m wide × 0.17 m thick, with a thin spine along the top. The front is a grille: a radiator and sensor bay at 525 km, and a real intake in the air-breathing branch.
 - **Wings:** fixed, flush with the top deck, 2.0 m span. Leading edges swept back from the duct's front corners to the tips, with triangular fairings underneath. They fold down for launch and deploy once, during commissioning.
-- **Cells:** the whole top deck, ~1.9 m² of cells, ~530 W when facing the Sun.
+- **Cells:** the whole top deck, ~1.9 m² of cells, ~530 W facing the Sun when new and at 28 °C. That falls to ~490 W on a warm deck, and ~440 W after 5 years.
 - **Placement:** imager window and X-band antenna on the underside, S-band and GNSS on the spine bump, thruster at the rear centre, star tracker on the spine looking up and away from the Sun. The body is thin, so the imager's telescope lies flat and looks down through a fold mirror.
 - **Natural attitude:** flying flat, nose forward, the cells face up and the imager faces down. Power, imaging and low drag all want roughly the same attitude, which is why the shape works.
 - **No moving parts:** there's no array drive. Power, drag and pointing are traded through attitude alone, which keeps fsw simpler and gives the planner real choices.
 - **In SSO at 525 km:**
-  - Flown flat all the time, the cells only see the Sun at an angle: ~160 W orbit average.
-  - Tilting the deck toward the Sun between imaging passes and burns raises that to ~330 W, about what a Sun-tracking array would give.
+  - Flown flat all the time, the cells only see the Sun at an angle: ~150 W orbit average, ~135 W after 5 years.
+  - Tilting the deck toward the Sun between imaging passes and burns raises that to ~300 W, about what a Sun-tracking array would give.
   - Aerodynamic torque is negligible at 525 km, so tilting costs only a little wheel momentum.
 - **Gravity gradient:** a flat plate flying level is an unstable balance under gravity gradient: the torque tries to stand it on its edge. The torque is small at 525 km, but the attitude controller has to hold it.
 - **In VLEO:**
-  - Edge-on frontal area is ~0.25 m². Pitched nose-up, the flow meets the whole ~2.1 m² deck, about 9× the drag, which makes differential drag very effective.
+  - Edge-on frontal area is ~0.25 m². Pitched nose-up, the flow meets the whole ~2.1 m² deck, about 5× the drag, which makes differential drag very effective.
   - For aerodynamic stability, keep heavy equipment forward so the centre of mass sits ahead of the centre of pressure. Check by tilting a few degrees and confirming the torque pushes back.
 
 **A small geometry viewer** renders the plate file in 3D (orthographic projection, faces sorted back to front, shaded by a light direction). It reads the same plates the physics uses.
 
 ### Spacecraft Strawman
 
+The detailed budget, with each number marked as published, calculated or estimated, is in `missions/spacecraft.toml`.
+
 | Item | Value |
 | --- | --- |
-| Mass | ~120 kg wet |
-| Propellant | Krypton: ~5 kg baseline, ~25 kg for VLEO |
+| Mass | ~120 kg wet (~130 kg for VLEO) |
+| Propellant | Krypton: ~5 kg baseline, ~12 kg for VLEO |
 | Geometry | Flat plates in `geometry.toml`: flat wing, 1.2 m long, 2.0 m span, ~0.2 m thick |
 | Frontal area | ~0.25 m² edge-on, ~2.1 m² pitched up |
-| Power | ~530 W peak from ~1.9 m² of deck cells; ~160 W orbit average flown flat, ~330 W with Sun-pointing between tasks; ~1 kWh battery |
-| Loads | Thruster ~200 W when firing, imager ~60 W while imaging, bus ~100 W, heaters as needed |
+| Power | ~530 W peak from ~1.9 m² of deck cells (~490 W warm); ~150 W orbit average flown flat, ~300 W with Sun-pointing between tasks; ~1 kWh battery |
+| Loads | Thruster ~200 W when firing, imager ~25 W while imaging, bus ~60–100 W, heaters as needed |
 | Propulsion | Hall thruster, krypton tank with pressure and temperature sensors |
 | Sensors | GNSS, star tracker, Sun sensors, magnetometer, gyros, accelerometer |
 | Actuators | Reaction wheels, magnetorquers, thruster, one-time wing deployment |
@@ -435,7 +452,7 @@ ground  <-UDP->  world  <-UDP->  fsw
 
 ### Autonomy
 
-- **Commands carry intent.** The planner replies with a plan or a reasoned refusal (`OBSERVE site=<id> by=<utc>`, `SET_ALT_BAND`, `PLAN_QUERY`, `DUMP_STORED`). For example: `OBSERVE ACCEPTED plan=#14: lower 6 km over 3 d, pass 10:42 UTC at low tide, cost 7 m/s (0.06 kg Kr)`. In VLEO the reply adds days of life.
+- **Commands carry intent.** The planner replies with a plan or a reasoned refusal (`OBSERVE site=<id> by=<utc>`, `SET_ALT_BAND`, `PLAN_QUERY`, `DUMP_STORED`). For example: `OBSERVE ACCEPTED plan=#14: lower 6 km over 3 d, pass 10:42 UTC at low tide, cost 7 m/s (0.09 kg Kr)`. In VLEO the reply adds days of life.
 - **Fault handling:** limit and trend monitors, then a response ladder: retry, switch to the backup, change mode, go to Safe.
 - **Event log:** every decision is logged with its reason.
 

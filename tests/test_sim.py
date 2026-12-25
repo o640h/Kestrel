@@ -85,8 +85,22 @@ def test_simulation_applies_heater_commands() -> None:
     cfg = MissionConfig.from_file(SSO_MISSION)
     sim = Simulation(cfg, mode="scenario")
     sim.step(1)
-    assert sim.power.load_power_w == 100.0
+    assert sim.power.load_power_w == 60.0
 
     sim.last_cmd = ActuatorCmd(tick=sim.tick, battery_heater_on=1, tank_heater_on=1)
     sim.step(1)
-    assert sim.power.load_power_w == 125.0
+    assert sim.power.load_power_w == 85.0
+
+
+def test_simulation_steps_thermal_with_heaters() -> None:
+    """Simulation.step advances thermal nodes and warms battery/tank when heaters are commanded."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    cold = Simulation(cfg, mode="scenario")
+    warm = Simulation(cfg, mode="scenario")
+    warm.last_cmd = ActuatorCmd(tick=0, battery_heater_on=1, tank_heater_on=1)
+
+    cold.step(600)
+    warm.step(600)
+
+    assert warm.thermal.battery_c > cold.thermal.battery_c + 0.5
+    assert warm.thermal.tank_c > cold.thermal.tank_c + 0.2
