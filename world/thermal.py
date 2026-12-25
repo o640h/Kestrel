@@ -86,10 +86,10 @@ class ThermalConfig:
 class ThermalState:
     """Temperatures of the 4 spacecraft thermal nodes, stored in Kelvin."""
 
-    bus_k: float = c_to_k(18.0)
-    battery_k: float = c_to_k(6.0)
+    bus_k: float = c_to_k(16.2)
+    battery_k: float = c_to_k(6.5)
     panel_k: float = c_to_k(10.0)
-    tank_k: float = c_to_k(10.0)
+    tank_k: float = c_to_k(-3.8)
 
     @property
     def bus_c(self) -> float:

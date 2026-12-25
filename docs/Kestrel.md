@@ -69,8 +69,8 @@ The housekeeping a real bus reports, with the first real flight software.
 - world: arrays (Sun angle), battery state of charge, loads, and thermal (one node first, then bus, battery, panels and propellant tank).
 - fsw: heater control, housekeeping telemetry with green/yellow/red limits, and an event log.
 - ground: displays the telemetry and the log.
-- Warm-up: run ~12 orbits headless before display (or start near settled temperatures), so battery and temperatures start mid-cycle.
-- [ ] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between Rust and Python, and the same scenario gives identical runs.
+- Warm-up: start near settled temperatures and run 5 orbits headless before display, so battery and temperatures start mid-cycle.
+- [x] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between Rust and Python, and the same scenario gives identical runs.
 
 ### Phase 3: Talking to It
 
@@ -189,7 +189,7 @@ Starting the app should feel like reconnecting to a satellite that never stopped
   - Assume altitude was held in its band.
   - Estimate propellant from days since insertion × average usage.
   - This is instant, and consistent: restart five minutes later and Kestrel is five minutes further along the same orbit.
-- **Warm-up:** run ~12 orbits headless before showing anything (or start near settled temperatures), so battery and temperatures are already mid-cycle. Connect during eclipse and the battery is already discharging.
+- **Warm-up:** start near settled temperatures and run 5 orbits headless before showing anything, so battery and temperatures are already mid-cycle. Connect during eclipse and the battery is already discharging.
 - **Snapshot on exit, catch-up on start:**
   - Load the last state and run headless to now, **with fsw running**, so autonomy keeps working while the app is closed.
   - Short gaps run at full fidelity. Long gaps (weeks) fall back to the analytic jump plus warm-up.

@@ -14,7 +14,7 @@ from textual.widgets import Static
 from ground.map import map_size, render_ground_track
 from protocol.generated.packets import Event, Housekeeping
 from world.link import FswLink
-from world.sim import MissionConfig, RunMode, Simulation
+from world.sim import MissionConfig, RunMode, Simulation, start_live_session
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 DISPLAY_HZ = 4.0
@@ -368,17 +368,20 @@ class KestrelApp(App[None]):
         self.config = config
         self.mode: RunMode = mode
         self.warp = 1 if mode == "live" else warp
-        self.sim = Simulation(config, mode=mode)
-        self._fsw = self._start_fsw(self.sim.start_orbit)
-        self.sim.attach_fsw(self._fsw)
+        self.sim, self._fsw = self._init_session(mode)
         self._step_accum = 0.0
         self._shown_map: Text | None = None
 
-    def _start_fsw(self, start_orbit: int) -> FswLink:
-        return FswLink(
+    def _init_session(self, mode: RunMode) -> tuple[Simulation, FswLink]:
+        if mode == "live":
+            return start_live_session(self.config)
+        sim = Simulation(self.config, mode="scenario")
+        fsw = FswLink(
             epoch_s=self.config.insertion_epoch.timestamp(),
-            start_orbit=start_orbit,
+            start_orbit=sim.start_orbit,
         )
+        sim.attach_fsw(fsw)
+        return sim, fsw
 
     def compose(self) -> ComposeResult:
         yield Static(id="header")
@@ -408,9 +411,7 @@ class KestrelApp(App[None]):
         self.mode = "scenario" if self.mode == "live" else "live"
         self.warp = 1 if self.mode == "live" else 100
         self._fsw.close()
-        self.sim = Simulation(self.config, mode=self.mode)
-        self._fsw = self._start_fsw(self.sim.start_orbit)
-        self.sim.attach_fsw(self._fsw)
+        self.sim, self._fsw = self._init_session(self.mode)
         self._step_accum = 0.0
         self._refresh_view()
 
@@ -438,7 +439,7 @@ class KestrelApp(App[None]):
 
         # Chrome outside the map: padding(2) + header(2) + map margin(1) + telem margin(1)
         # + events(4: margin + 3 fixed lines) + keys(2) = 12 + telem_rows
-        map_cols, map_rows = map_size(width, max(12, self.size.height - (12 + telem_rows)))
+        map_cols, map_rows = map_size(width, max(4, self.size.height - (12 + telem_rows)))
 
         self.query_one("#header", Static).update(
             _format_header(self.config.name, self.mode, self.warp, hk, map_cols)

@@ -11,7 +11,7 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 - **Flight Software:** Rust autonomy and housekeeping running in lockstep over UDP
 - **Ground:** Textual terminal console with live `fsw` telemetry and a Natural Earth braille ground track (web console planned for Phase 3)
 
-Phase 1 (First Light) complete; Phase 2 (The Bus) in progress.
+Phase 2 (The Bus) complete; Phase 3 (Talking to It) next.
 
 ```text
 world/     orbital mechanics, frames, Sun/eclipse, power, thermal, simulation clock, UDP link

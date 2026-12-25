@@ -39,7 +39,7 @@ pub const RED_MASK: u32 =
     LIMIT_BAT_SOC_RED | LIMIT_BAT_TEMP_RED | LIMIT_BUS_TEMP_RED | LIMIT_TANK_TEMP_RED;
 
 fn check_low(active: bool, val: f64, trip: f64, clear: f64) -> bool {
-    if val < trip {
+    if !val.is_finite() || val < trip {
         true
     } else if val >= clear {
         false
@@ -49,7 +49,7 @@ fn check_low(active: bool, val: f64, trip: f64, clear: f64) -> bool {
 }
 
 fn check_band(active: bool, val: f64, low: f64, high: f64, deadband: f64) -> bool {
-    if val < low || val > high {
+    if !val.is_finite() || val < low || val > high {
         true
     } else if val >= low + deadband && val <= high - deadband {
         false

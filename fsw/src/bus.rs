@@ -385,6 +385,18 @@ mod tests {
     }
 
     #[test]
+    fn non_finite_sensor_reading_trips_red_limit() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+        let mut broken = sample_sensor(1, 1, 200.0);
+        broken.battery_soc = f64::NAN;
+        broken.battery_temp_c = f64::NAN;
+
+        let out = fsw.step(broken).expect("tick 1");
+        assert_ne!(out.hk.limit_flags & LIMIT_BAT_SOC_RED, 0);
+        assert_ne!(out.hk.limit_flags & crate::limits::LIMIT_BAT_TEMP_RED, 0);
+    }
+
+    #[test]
     fn event_log_has_fixed_capacity_and_wraps_without_panicking() {
         let mut fsw = FlightSoftware::new(0.0, 1);
         for tick in 1..=200 {

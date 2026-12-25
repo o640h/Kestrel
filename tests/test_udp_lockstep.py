@@ -1,11 +1,12 @@
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from protocol.generated.packets import SensorTick
 from world.link import DEFAULT_FSW_BIN, FswLink
-from world.sim import MissionConfig, Simulation
+from world.sim import MissionConfig, Simulation, start_live_session
 
 
 def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorTick:
@@ -182,3 +183,37 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
         assert cmd2.battery_heater_on == 1
         assert hk2.limit_flags != 0
         assert 10 in {ev.event_id for ev in link.last_events}  # EVENT_LIMIT_YELLOW
+
+
+@pytest.mark.integration
+def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> None:
+    """A warmed-up LIVE start mid-eclipse has a discharging battery, cold panels, & events."""
+    cfg = MissionConfig.from_file(Path("missions/sso.toml"))
+
+    # Find a timestamp ~15 mins into eclipse so panels are cold & battery is discharging
+    probe = Simulation(cfg, mode="live", start_utc=datetime(2026, 12, 25, 12, 0, 0, tzinfo=UTC))
+    eclipse_s = 0
+    for _ in range(int(probe.period_s)):
+        probe.step(1)
+        if probe.telemetry().in_eclipse:
+            eclipse_s += 1
+            if eclipse_s >= 900:
+                break
+        else:
+            eclipse_s = 0
+    assert eclipse_s >= 900
+    target_utc = probe.utc
+
+    sim, fsw = start_live_session(cfg, target_utc=target_utc, warmup_orbits=5)
+    try:
+        hk = sim.last_hk
+        assert hk is not None
+        assert hk.in_eclipse == 1
+        assert hk.array_power_w == 0.0
+        assert hk.load_power_w >= 60.0
+        assert hk.battery_soc < 0.995
+        assert hk.panel_temp_c < -15.0
+        assert abs(hk.period_s - 5715.0) < 10.0
+        assert len(sim.events) >= 2
+    finally:
+        fsw.close()

@@ -125,7 +125,7 @@ class Simulation:
             self.power_config.effective_peak_array_w,
         )
         self.power = PowerState(
-            battery_energy_j=0.80 * self.power_config.battery_capacity_j,
+            battery_energy_j=0.95 * self.power_config.battery_capacity_j,
             array_power_w=init_array_w,
             load_power_w=self.power_config.bus_load_w,
         )
@@ -249,3 +249,35 @@ class Simulation:
             period_s=self.period_s,
             in_eclipse=is_in_eclipse(self.state, sun_dir),
         )
+
+
+def start_live_session(
+    config: MissionConfig,
+    target_utc: datetime | None = None,
+    warmup_orbits: int = 5,
+) -> tuple[Simulation, FswLink]:
+    """Start a LIVE Simulation + Rust fsw pair warmed up headless to target_utc.
+
+    Starts 'warmup_orbits' orbits before target_utc and steps in lockstep with fsw
+    so battery, temperatures, heaters, period and recent events are already mid-cycle.
+    """
+    now = target_utc if target_utc is not None else datetime.now(UTC)
+    a = R_EARTH + config.altitude_m
+    nodal_period_s = (2.0 * math.pi) / j2_arg_lat_rate(a, config.inclination_deg)
+    elapsed_since_launch = max(0, int((now - config.insertion_epoch).total_seconds()))
+    warmup_s = min(round(warmup_orbits * nodal_period_s), elapsed_since_launch)
+
+    start_utc = now - timedelta(seconds=warmup_s)
+    sim = Simulation(config, mode="live", start_utc=start_utc)
+    fsw = FswLink(
+        epoch_s=config.insertion_epoch.timestamp(),
+        start_orbit=sim.start_orbit,
+    )
+    try:
+        sim.attach_fsw(fsw)
+        if warmup_s > 0:
+            sim.step(warmup_s)
+    except Exception:
+        fsw.close()
+        raise
+    return sim, fsw
