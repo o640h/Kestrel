@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from protocol.generated.packets import SensorTick
+from protocol.generated.packets import Event, SensorTick, decode_any
 from world.link import DEFAULT_FSW_BIN, FswLink
 from world.sim import MissionConfig, Simulation, start_live_session
 
@@ -13,6 +13,12 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
     return SensorTick(
         tick=tick,
         utc_s=1_000.0 + float(tick),
+        x_m=6_903_137.0,
+        y_m=0.0,
+        z_m=0.0,
+        vx_m_s=0.0,
+        vy_m_s=7_600.0,
+        vz_m_s=0.0,
         lat_deg=0.0,
         lon_deg=-0.1,
         alt_m=525_000.0,
@@ -62,6 +68,7 @@ def test_python_and_rust_lockstep_round_trip() -> None:
 
             assert hk.tick == tick
             assert cmd.tick == tick
+            assert link.last_hk_seq == tick - 1
             assert hk.met_s == float(tick)
             assert hk.in_eclipse == (1 - sun_visible)
             assert abs(hk.period_s - 5707.6) < 2.0
@@ -84,6 +91,69 @@ def test_lost_housekeeping_packet_recovers_on_resend() -> None:
         assert proxy.dropped
         assert hk.tick == 1
         assert cmd.tick == 1
+
+
+class _DropFirstEventSocket:
+    """Proxy around a UDP socket that drops the very first Event packet once."""
+
+    def __init__(self, inner: object) -> None:
+        self._inner = inner
+        self.dropped = False
+
+    def send(self, data: bytes) -> int:
+        return self._inner.send(data)  # type: ignore[attr-defined]
+
+    def recv(self, bufsize: int) -> bytes:
+        while True:
+            data = self._inner.recv(bufsize)  # type: ignore[attr-defined]
+            if not self.dropped:
+                try:
+                    if isinstance(decode_any(data), Event):
+                        self.dropped = True
+                        continue
+                except ValueError:
+                    pass
+            return data
+
+    def close(self) -> None:
+        self._inner.close()  # type: ignore[attr-defined]
+
+
+@pytest.mark.integration
+def test_lost_event_packet_recovers_on_resend() -> None:
+    """Dropping an Event packet is caught by hk.event_count and recovered on resend."""
+    with FswLink(epoch_s=1_000.0, timeout_s=0.05) as link:
+        proxy = _DropFirstEventSocket(link._sock)
+        link._sock = proxy  # type: ignore[assignment]
+
+        cold = SensorTick(
+            tick=1,
+            utc_s=1_001.0,
+            x_m=6_903_137.0,
+            y_m=0.0,
+            z_m=0.0,
+            vx_m_s=0.0,
+            vy_m_s=7_600.0,
+            vz_m_s=0.0,
+            lat_deg=0.0,
+            lon_deg=0.0,
+            alt_m=525_000.0,
+            speed_m_s=7_600.0,
+            sun_visible=0,
+            array_power_w=0.0,
+            battery_soc=0.80,
+            load_power_w=60.0,
+            shunted_power_w=0.0,
+            bus_temp_c=18.0,
+            battery_temp_c=2.5,
+            panel_temp_c=-35.0,
+            tank_temp_c=5.0,
+        )
+        hk, cmd = link.step(cold)
+        assert proxy.dropped
+        assert hk.event_count == 2
+        assert len(link.last_events) == 2
+        assert cmd.battery_heater_on == 1
 
 
 @pytest.mark.integration
@@ -143,6 +213,12 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
         cool = SensorTick(
             tick=1,
             utc_s=1_001.0,
+            x_m=6_903_137.0,
+            y_m=0.0,
+            z_m=0.0,
+            vx_m_s=0.0,
+            vy_m_s=7_600.0,
+            vz_m_s=0.0,
             lat_deg=0.0,
             lon_deg=0.0,
             alt_m=525_000.0,
@@ -165,6 +241,12 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
         cold = SensorTick(
             tick=2,
             utc_s=1_002.0,
+            x_m=6_903_137.0,
+            y_m=0.0,
+            z_m=0.0,
+            vx_m_s=0.0,
+            vy_m_s=7_600.0,
+            vz_m_s=0.0,
             lat_deg=0.0,
             lon_deg=0.0,
             alt_m=525_000.0,

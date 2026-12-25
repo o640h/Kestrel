@@ -1,18 +1,8 @@
-use crate::packets::Event;
-
-pub const SEV_INFO: u8 = 0;
-pub const SEV_YELLOW: u8 = 1;
-pub const SEV_RED: u8 = 2;
-
-pub const EVENT_ECLIPSE_ENTER: u16 = 1;
-pub const EVENT_ECLIPSE_EXIT: u16 = 2;
-pub const EVENT_BAT_HEATER_ON: u16 = 3;
-pub const EVENT_BAT_HEATER_OFF: u16 = 4;
-pub const EVENT_TANK_HEATER_ON: u16 = 5;
-pub const EVENT_TANK_HEATER_OFF: u16 = 6;
-pub const EVENT_LIMIT_YELLOW: u16 = 10;
-pub const EVENT_LIMIT_RED: u16 = 11;
-pub const EVENT_LIMIT_CLEARED: u16 = 12;
+pub use crate::packets::{
+    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT,
+    EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
+    EVENT_TANK_HEATER_ON, Event, SEV_INFO, SEV_RED, SEV_YELLOW,
+};
 
 pub const MAX_EVENTS_PER_TICK: usize = 8;
 pub const EVENT_LOG_CAP: usize = 64;

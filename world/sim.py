@@ -144,6 +144,12 @@ class Simulation:
         return SensorTick(
             tick=tick,
             utc_s=self.utc.timestamp(),
+            x_m=self.state.x,
+            y_m=self.state.y,
+            z_m=self.state.z,
+            vx_m_s=self.state.vx,
+            vy_m_s=self.state.vy,
+            vz_m_s=self.state.vz,
             lat_deg=lat,
             lon_deg=lon,
             alt_m=alt,

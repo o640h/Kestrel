@@ -10,16 +10,16 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 
 ## Phase 3: Talking to It
 
-- [ ] Split `ground` out from `world` into its own process (add ECI position/velocity to packets; stop map reading `sim.state`)
-- [ ] CCSDS Space Packet headers on the generated packets + `event_count` & generated event/limit constants
+- [x] CCSDS Space Packet headers on the generated packets, ECI state vector in telemetry, `event_count` resend check, `Command`/`CommandAck` packets, & generated event/limit constants
+- [~] Split `ground` out from `world` into its own process (map now reads `Housekeeping` instead of `sim.state`; next: separate processes)
 - [ ] Ground stations (Svalbard, Punta Arenas), AOS/LOS contact window, pass schedule, and X-band transmitter power load during passes
-- [ ] Onboard recorder & `EventLog` read-back, `DUMP_STORED` gap-filling, commands with acknowledgements
+- [ ] Onboard recorder & `EventLog` read-back, `DUMP_STORED` gap-filling (keyed by `tick`/`utc_s`, keeping CCSDS seq gaps for Lost Frames only), commands with acknowledgements
 - [ ] Thin TypeScript/React web console (`ground/web/`): build the full responsive design layout (all panels, 3D globe, sparklines with dump gaps, pass table, event log, command console) from the start; wire live telemetry/commands as each phase lands, and display honest `—` / unmodelled placeholders for later-phase panels (propulsion, attitude) rather than fake data
 - [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Plan and kick off **Phase 3: Talking to It** (starting with splitting `ground` from `world` and adding CCSDS / ground stations).
+- Split `ground` out from `world` into its own process over loopback UDP (Step 3.2), then build ground stations & pass geometry (`world/stations.py`).
 
 ## Notes for later
 

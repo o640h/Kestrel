@@ -12,8 +12,29 @@ from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
 from ground.map import map_size, render_ground_track
-from protocol.generated.packets import Event, Housekeeping
+from protocol.generated.packets import (
+    EVENT_BAT_HEATER_OFF,
+    EVENT_BAT_HEATER_ON,
+    EVENT_ECLIPSE_ENTER,
+    EVENT_ECLIPSE_EXIT,
+    EVENT_LIMIT_CLEARED,
+    EVENT_LIMIT_RED,
+    EVENT_LIMIT_YELLOW,
+    EVENT_TANK_HEATER_OFF,
+    EVENT_TANK_HEATER_ON,
+    LIMIT_BAT_SOC_RED,
+    LIMIT_BAT_SOC_YELLOW,
+    LIMIT_BAT_TEMP_RED,
+    LIMIT_BAT_TEMP_YELLOW,
+    LIMIT_BUS_TEMP_RED,
+    LIMIT_BUS_TEMP_YELLOW,
+    LIMIT_TANK_TEMP_RED,
+    LIMIT_TANK_TEMP_YELLOW,
+    Event,
+    Housekeeping,
+)
 from world.link import FswLink
+from world.orbit import State
 from world.sim import MissionConfig, RunMode, Simulation, start_live_session
 
 DEFAULT_MISSION = Path("missions/sso.toml")
@@ -25,25 +46,15 @@ _ACCENT = "#f6c177"
 _AMBER = "#eb6f92"
 _DIM = "#8394ad"
 
-# limit_flags bitmasks (mirroring fsw/src/limits.rs)
-_LIM_BAT_SOC_Y = 1 << 0
-_LIM_BAT_SOC_R = 1 << 1
-_LIM_BAT_TEMP_Y = 1 << 2
-_LIM_BAT_TEMP_R = 1 << 3
-_LIM_BUS_TEMP_Y = 1 << 4
-_LIM_BUS_TEMP_R = 1 << 5
-_LIM_TANK_TEMP_Y = 1 << 6
-_LIM_TANK_TEMP_R = 1 << 7
-
 _LIMIT_NAMES: tuple[tuple[int, str], ...] = (
-    (_LIM_BAT_SOC_R, "battery soc red"),
-    (_LIM_BAT_SOC_Y, "battery soc yellow"),
-    (_LIM_BAT_TEMP_R, "battery temp red"),
-    (_LIM_BAT_TEMP_Y, "battery temp yellow"),
-    (_LIM_BUS_TEMP_R, "bus temp red"),
-    (_LIM_BUS_TEMP_Y, "bus temp yellow"),
-    (_LIM_TANK_TEMP_R, "tank temp red"),
-    (_LIM_TANK_TEMP_Y, "tank temp yellow"),
+    (LIMIT_BAT_SOC_RED, "battery soc red"),
+    (LIMIT_BAT_SOC_YELLOW, "battery soc yellow"),
+    (LIMIT_BAT_TEMP_RED, "battery temp red"),
+    (LIMIT_BAT_TEMP_YELLOW, "battery temp yellow"),
+    (LIMIT_BUS_TEMP_RED, "bus temp red"),
+    (LIMIT_BUS_TEMP_YELLOW, "bus temp yellow"),
+    (LIMIT_TANK_TEMP_RED, "tank temp red"),
+    (LIMIT_TANK_TEMP_YELLOW, "tank temp yellow"),
 )
 
 
@@ -57,26 +68,26 @@ def _limit_style(flags: int, yellow_bit: int, red_bit: int) -> str:
 
 def _describe_event(ev: Event) -> str:
     """Format a numeric onboard Event packet into a concise human-readable line."""
-    if ev.event_id == 1:
+    if ev.event_id == EVENT_ECLIPSE_ENTER:
         return f"eclipse entry, battery {ev.value * 100.0:.1f} %"
-    if ev.event_id == 2:
+    if ev.event_id == EVENT_ECLIPSE_EXIT:
         return f"eclipse exit, battery {ev.value * 100.0:.1f} %"
-    if ev.event_id == 3:
+    if ev.event_id == EVENT_BAT_HEATER_ON:
         return f"battery heater on at {ev.value:.1f} °C"
-    if ev.event_id == 4:
+    if ev.event_id == EVENT_BAT_HEATER_OFF:
         return f"battery heater off at {ev.value:.1f} °C"
-    if ev.event_id == 5:
+    if ev.event_id == EVENT_TANK_HEATER_ON:
         return f"tank heater on at {ev.value:.1f} °C"
-    if ev.event_id == 6:
+    if ev.event_id == EVENT_TANK_HEATER_OFF:
         return f"tank heater off at {ev.value:.1f} °C"
     bits = int(ev.value)
     names = [name for bit, name in _LIMIT_NAMES if bits & bit]
     label = ", ".join(names) if names else f"0x{bits:02x}"
-    if ev.event_id == 10:
+    if ev.event_id == EVENT_LIMIT_YELLOW:
         return f"limit warning: {label}"
-    if ev.event_id == 11:
+    if ev.event_id == EVENT_LIMIT_RED:
         return f"limit alarm: {label}"
-    if ev.event_id == 12:
+    if ev.event_id == EVENT_LIMIT_CLEARED:
         return f"limit cleared: {label}"
     return f"event #{ev.event_id} ({ev.value:.2f})"
 
@@ -194,7 +205,7 @@ def _format_orbit_block(hk: Housekeeping) -> tuple[list[Text], int]:
 def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
     """2x2 electrical power telemetry block."""
     soc_pct = hk.battery_soc * 100.0
-    bat_style = _limit_style(hk.limit_flags, _LIM_BAT_SOC_Y, _LIM_BAT_SOC_R)
+    bat_style = _limit_style(hk.limit_flags, LIMIT_BAT_SOC_YELLOW, LIMIT_BAT_SOC_RED)
     net_w = hk.array_power_w - hk.load_power_w - hk.shunted_power_w
     if net_w > 0.5:
         net_val = f"+{net_w:.0f}"
@@ -227,9 +238,9 @@ def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
 
 def _format_thermal_block(hk: Housekeeping) -> tuple[list[Text], int]:
     """2x2 thermal telemetry block (bus, battery, panels, tank in deg C + heater state)."""
-    bus_style = _limit_style(hk.limit_flags, _LIM_BUS_TEMP_Y, _LIM_BUS_TEMP_R)
-    bat_style = _limit_style(hk.limit_flags, _LIM_BAT_TEMP_Y, _LIM_BAT_TEMP_R)
-    tank_style = _limit_style(hk.limit_flags, _LIM_TANK_TEMP_Y, _LIM_TANK_TEMP_R)
+    bus_style = _limit_style(hk.limit_flags, LIMIT_BUS_TEMP_YELLOW, LIMIT_BUS_TEMP_RED)
+    bat_style = _limit_style(hk.limit_flags, LIMIT_BAT_TEMP_YELLOW, LIMIT_BAT_TEMP_RED)
+    tank_style = _limit_style(hk.limit_flags, LIMIT_TANK_TEMP_YELLOW, LIMIT_TANK_TEMP_RED)
     gap = "   "
 
     bat_cell = _format_cell("battery", f"{hk.battery_temp_c:5.1f}", "°C", 9, bat_style)
@@ -449,10 +460,12 @@ class KestrelApp(App[None]):
         events_text, _ = _format_events(self.sim.events, map_cols)
         self.query_one("#events", Static).update(events_text)
 
-        # In LIVE the map only changes every few seconds, so skip the redraw when it is identical
+        # Drive the map strictly from fsw Housekeeping (never peeking at world's sim.state)
+        hk_state = State(hk.x_m, hk.y_m, hk.z_m, hk.vx_m_s, hk.vy_m_s, hk.vz_m_s)
+        hk_utc = datetime.fromtimestamp(hk.utc_s, tz=UTC)
         world_map = render_ground_track(
-            self.sim.state,
-            self.sim.utc,
+            hk_state,
+            hk_utc,
             hk.lat_deg,
             hk.lon_deg,
             hk.period_s,

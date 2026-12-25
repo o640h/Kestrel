@@ -4,6 +4,7 @@
 
 ### Added
 
+- CCSDS 133.0-B-2 6-byte Space Packet Primary Headers (`protocol/generate.py`), ECI state vector and `event_count` in `Housekeeping`, `Command`/`CommandAck` packets, and generated event/limit constants.
 - Headless LIVE warm-up (`start_live_session` in `world/sim.py`) running 5 orbits in lockstep with Rust `fsw` before display (~1 s startup), so LIVE mode starts mid-cycle with settled temperatures, discharging battery in eclipse, locked nodal period, and recent onboard events — completing Phase 2 (The Bus).
 - Rust flight software autonomy (`fsw/src/thermal.rs`, `fsw/src/limits.rs`, `fsw/src/events.rs`, `fsw/src/bus.rs`): closed-loop hysteresis heater control (`5..8 °C` battery, `-5..-2 °C` tank), green/yellow/red limit monitors with deadband, fixed-size zero-heap event ring buffer, numeric `Event` packets over UDP, and live heater + event display in `ground/app.py`.
 - Lumped-node thermal model (`world/thermal.py`) with Stefan–Boltzmann single-node steady-state verification and a 4-node coupled bus network (`bus`, `battery`, `panels`, `tank`) using altitude-dependent Earth view factor, wired through `Simulation` → Rust `fsw` → `ground` console.

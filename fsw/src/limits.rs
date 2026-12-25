@@ -1,4 +1,8 @@
 use crate::packets::SensorTick;
+pub use crate::packets::{
+    LIMIT_BAT_SOC_RED, LIMIT_BAT_SOC_YELLOW, LIMIT_BAT_TEMP_RED, LIMIT_BAT_TEMP_YELLOW,
+    LIMIT_BUS_TEMP_RED, LIMIT_BUS_TEMP_YELLOW, LIMIT_TANK_TEMP_RED, LIMIT_TANK_TEMP_YELLOW,
+};
 
 // Limit thresholds (yellow sits outside normal heater range so normal cycling stays green)
 const BAT_SOC_YELLOW: f64 = 0.30;
@@ -22,16 +26,6 @@ const TANK_TEMP_RED_LOW_C: f64 = -10.0;
 const TANK_TEMP_RED_HIGH_C: f64 = 50.0;
 
 const TEMP_DEADBAND_C: f64 = 0.5;
-
-// limit_flags bitmasks (each bit = 1 active warning or alarm)
-pub const LIMIT_BAT_SOC_YELLOW: u32 = 1 << 0;
-pub const LIMIT_BAT_SOC_RED: u32 = 1 << 1;
-pub const LIMIT_BAT_TEMP_YELLOW: u32 = 1 << 2;
-pub const LIMIT_BAT_TEMP_RED: u32 = 1 << 3;
-pub const LIMIT_BUS_TEMP_YELLOW: u32 = 1 << 4;
-pub const LIMIT_BUS_TEMP_RED: u32 = 1 << 5;
-pub const LIMIT_TANK_TEMP_YELLOW: u32 = 1 << 6;
-pub const LIMIT_TANK_TEMP_RED: u32 = 1 << 7;
 
 pub const YELLOW_MASK: u32 =
     LIMIT_BAT_SOC_YELLOW | LIMIT_BAT_TEMP_YELLOW | LIMIT_BUS_TEMP_YELLOW | LIMIT_TANK_TEMP_YELLOW;

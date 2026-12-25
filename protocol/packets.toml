@@ -1,13 +1,60 @@
-version = 1
+version = 0 # CCSDS 133.0-B-2 Space Packet Protocol version (3-bit field = 0)
 
 # Supported field types: u8, u16, u32, u64, f64 (all big-endian on the wire)
+# Wire header: 6-byte CCSDS Space Packet Primary Header
+#   word 0 (u16): version(3b=0) | type(1b: 0=TM, 1=TC) | sec_hdr(1b=0) | apid(11b)
+#   word 1 (u16): seq_flags(2b=0b11 standalone) | seq_count(14b)
+#   word 2 (u16): payload_size - 1
+
+[constants]
+# Event severities
+SEV_INFO = ["u8", 0]
+SEV_YELLOW = ["u8", 1]
+SEV_RED = ["u8", 2]
+
+# Event IDs
+EVENT_ECLIPSE_ENTER = ["u16", 1]
+EVENT_ECLIPSE_EXIT = ["u16", 2]
+EVENT_BAT_HEATER_ON = ["u16", 3]
+EVENT_BAT_HEATER_OFF = ["u16", 4]
+EVENT_TANK_HEATER_ON = ["u16", 5]
+EVENT_TANK_HEATER_OFF = ["u16", 6]
+EVENT_LIMIT_YELLOW = ["u16", 10]
+EVENT_LIMIT_RED = ["u16", 11]
+EVENT_LIMIT_CLEARED = ["u16", 12]
+
+# limit_flags bitmasks
+LIMIT_BAT_SOC_YELLOW = ["u32", 1]     # 1 << 0 (<0.30)
+LIMIT_BAT_SOC_RED = ["u32", 2]        # 1 << 1 (<0.15)
+LIMIT_BAT_TEMP_YELLOW = ["u32", 4]    # 1 << 2 (<3 / >40 C)
+LIMIT_BAT_TEMP_RED = ["u32", 8]       # 1 << 3 (<0 / >45 C)
+LIMIT_BUS_TEMP_YELLOW = ["u32", 16]   # 1 << 4 (<0 / >40 C)
+LIMIT_BUS_TEMP_RED = ["u32", 32]      # 1 << 5 (<-10 / >50 C)
+LIMIT_TANK_TEMP_YELLOW = ["u32", 64]  # 1 << 6 (<-7 / >45 C)
+LIMIT_TANK_TEMP_RED = ["u32", 128]    # 1 << 7 (<-10 / >50 C)
+
+# Telecommand IDs & ack status codes
+CMD_PING = ["u16", 1]
+CMD_TIME_SYNC = ["u16", 2]
+CMD_DUMP_STORED = ["u16", 3]
+
+ACK_OK = ["u8", 0]
+ACK_REJECTED = ["u8", 1]
+ACK_UNKNOWN = ["u8", 2]
 
 [packets.SensorTick]
 id = 1
+type = "tc"
 doc = "world -> fsw: hardware sensor readings for one 1-second tick"
 fields = [
     ["tick", "u64"],
     ["utc_s", "f64"],
+    ["x_m", "f64"],
+    ["y_m", "f64"],
+    ["z_m", "f64"],
+    ["vx_m_s", "f64"],
+    ["vy_m_s", "f64"],
+    ["vz_m_s", "f64"],
     ["lat_deg", "f64"],
     ["lon_deg", "f64"],
     ["alt_m", "f64"],
@@ -25,6 +72,7 @@ fields = [
 
 [packets.ActuatorCmd]
 id = 2
+type = "tm"
 doc = "fsw -> world: actuator commands replying to SensorTick (lockstep)"
 fields = [
     ["tick", "u64"],
@@ -34,11 +82,18 @@ fields = [
 
 [packets.Housekeeping]
 id = 3
-doc = "fsw -> ground (via world): onboard housekeeping telemetry"
+type = "tm"
+doc = "fsw -> ground: onboard housekeeping telemetry"
 fields = [
     ["tick", "u64"],
     ["utc_s", "f64"],
     ["met_s", "f64"],
+    ["x_m", "f64"],
+    ["y_m", "f64"],
+    ["z_m", "f64"],
+    ["vx_m_s", "f64"],
+    ["vy_m_s", "f64"],
+    ["vz_m_s", "f64"],
     ["lat_deg", "f64"],
     ["lon_deg", "f64"],
     ["alt_m", "f64"],
@@ -56,21 +111,40 @@ fields = [
     ["tank_temp_c", "f64"],
     ["battery_heater_on", "u8"],
     ["tank_heater_on", "u8"],
-    # limit_flags bitmask:
-    #   bit 0: bat_soc yellow (<0.30)    bit 1: bat_soc red (<0.15)
-    #   bit 2: bat_temp yellow (<3/>40)  bit 3: bat_temp red (<0/>45)
-    #   bit 4: bus_temp yellow (<0/>40)  bit 5: bus_temp red (<-10/>50)
-    #   bit 6: tank_temp yellow (<-7/>45) bit 7: tank_temp red (<-10/>50)
     ["limit_flags", "u32"],
+    ["event_count", "u8"],
 ]
 
 [packets.Event]
 id = 4
-doc = "fsw -> ground (via world): onboard autonomous event (numeric ID + value, zero strings)"
+type = "tm"
+doc = "fsw -> ground: onboard autonomous event (numeric ID + value, zero strings)"
 fields = [
     ["tick", "u64"],
     ["utc_s", "f64"],
     ["event_id", "u16"],
     ["severity", "u8"],
+    ["value", "f64"],
+]
+
+[packets.Command]
+id = 5
+type = "tc"
+doc = "ground -> fsw: telecommand uplink"
+fields = [
+    ["seq_id", "u32"],
+    ["cmd_id", "u16"],
+    ["arg_u64", "u64"],
+    ["arg_f64", "f64"],
+]
+
+[packets.CommandAck]
+id = 6
+type = "tm"
+doc = "fsw -> ground: acknowledgement for a received telecommand"
+fields = [
+    ["seq_id", "u32"],
+    ["cmd_id", "u16"],
+    ["status", "u8"],
     ["value", "f64"],
 ]

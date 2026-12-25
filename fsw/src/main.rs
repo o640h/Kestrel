@@ -89,6 +89,9 @@ fn main() -> io::Result<()> {
 
     let mut fsw = FlightSoftware::new(cfg.epoch_s, cfg.start_orbit);
     let mut buf = [0u8; 512];
+    let mut seq_hk: u16 = 0;
+    let mut seq_event: u16 = 0;
+    let mut seq_cmd: u16 = 0;
 
     loop {
         let (n, src) = match socket.recv_from(&mut buf) {
@@ -114,11 +117,14 @@ fn main() -> io::Result<()> {
         };
 
         // Send Housekeeping first, then any Events, then ActuatorCmd last ("tick finished")
-        socket.send_to(&out.hk.encode(), src)?;
+        socket.send_to(&out.hk.encode_with_seq(seq_hk), src)?;
+        seq_hk = (seq_hk + 1) & 0x3FFF;
         for ev in out.events.as_slice() {
-            socket.send_to(&ev.encode(), src)?;
+            socket.send_to(&ev.encode_with_seq(seq_event), src)?;
+            seq_event = (seq_event + 1) & 0x3FFF;
         }
-        socket.send_to(&out.cmd.encode(), src)?;
+        socket.send_to(&out.cmd.encode_with_seq(seq_cmd), src)?;
+        seq_cmd = (seq_cmd + 1) & 0x3FFF;
     }
 
     Ok(())

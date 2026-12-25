@@ -1,7 +1,35 @@
 // AUTO-GENERATED from protocol/packets.toml — do not edit by hand.
 
-pub const PROTOCOL_VERSION: u8 = 1;
-pub const HEADER_SIZE: usize = 4;
+pub const CCSDS_VERSION: u16 = 0;
+pub const HEADER_SIZE: usize = 6;
+pub const SEQ_FLAGS_STANDALONE: u16 = 3;
+
+pub const SEV_INFO: u8 = 0;
+pub const SEV_YELLOW: u8 = 1;
+pub const SEV_RED: u8 = 2;
+pub const EVENT_ECLIPSE_ENTER: u16 = 1;
+pub const EVENT_ECLIPSE_EXIT: u16 = 2;
+pub const EVENT_BAT_HEATER_ON: u16 = 3;
+pub const EVENT_BAT_HEATER_OFF: u16 = 4;
+pub const EVENT_TANK_HEATER_ON: u16 = 5;
+pub const EVENT_TANK_HEATER_OFF: u16 = 6;
+pub const EVENT_LIMIT_YELLOW: u16 = 10;
+pub const EVENT_LIMIT_RED: u16 = 11;
+pub const EVENT_LIMIT_CLEARED: u16 = 12;
+pub const LIMIT_BAT_SOC_YELLOW: u32 = 1;
+pub const LIMIT_BAT_SOC_RED: u32 = 2;
+pub const LIMIT_BAT_TEMP_YELLOW: u32 = 4;
+pub const LIMIT_BAT_TEMP_RED: u32 = 8;
+pub const LIMIT_BUS_TEMP_YELLOW: u32 = 16;
+pub const LIMIT_BUS_TEMP_RED: u32 = 32;
+pub const LIMIT_TANK_TEMP_YELLOW: u32 = 64;
+pub const LIMIT_TANK_TEMP_RED: u32 = 128;
+pub const CMD_PING: u16 = 1;
+pub const CMD_TIME_SYNC: u16 = 2;
+pub const CMD_DUMP_STORED: u16 = 3;
+pub const ACK_OK: u8 = 0;
+pub const ACK_REJECTED: u8 = 1;
+pub const ACK_UNKNOWN: u8 = 2;
 
 fn write_bytes<const N: usize>(buf: &mut [u8], off: &mut usize, bytes: [u8; N]) {
     buf[*off..*off + N].copy_from_slice(&bytes);
@@ -15,11 +43,27 @@ fn read_bytes<const N: usize>(buf: &[u8], off: &mut usize) -> [u8; N] {
     out
 }
 
+/// Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header.
+#[must_use]
+pub fn decode_seq(data: &[u8]) -> Option<u16> {
+    if data.len() < HEADER_SIZE {
+        return None;
+    }
+    let word1 = u16::from_be_bytes([data[2], data[3]]);
+    Some(word1 & 0x3FFF)
+}
+
 /// world -> fsw: hardware sensor readings for one 1-second tick
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SensorTick {
     pub tick: u64,
     pub utc_s: f64,
+    pub x_m: f64,
+    pub y_m: f64,
+    pub z_m: f64,
+    pub vx_m_s: f64,
+    pub vy_m_s: f64,
+    pub vz_m_s: f64,
     pub lat_deg: f64,
     pub lon_deg: f64,
     pub alt_m: f64,
@@ -36,18 +80,35 @@ pub struct SensorTick {
 }
 
 impl SensorTick {
-    pub const PACKET_ID: u8 = 1;
-    pub const PAYLOAD_SIZE: u16 = 113;
+    pub const APID: u16 = 1;
+    pub const PACKET_TYPE: u16 = 1;
+    pub const PAYLOAD_SIZE: u16 = 161;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
         let mut buf = [0u8; Self::ENCODED_SIZE];
         let mut off = 0;
-        write_bytes(&mut buf, &mut off, [PROTOCOL_VERSION, Self::PACKET_ID]);
-        write_bytes(&mut buf, &mut off, Self::PAYLOAD_SIZE.to_be_bytes());
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tick.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.utc_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.x_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.y_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.z_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vx_m_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vy_m_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vz_m_s.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.lat_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.lon_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.alt_m.to_be_bytes());
@@ -70,14 +131,32 @@ impl SensorTick {
             return None;
         }
         let mut off = 0;
-        let [ver, id] = read_bytes::<2>(data, &mut off);
-        let len = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
-        if ver != PROTOCOL_VERSION || id != Self::PACKET_ID || len != Self::PAYLOAD_SIZE {
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
             return None;
         }
         Some(Self {
             tick: u64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             utc_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            x_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            y_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            z_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vx_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vy_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vz_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             lat_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             lon_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             alt_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
@@ -104,16 +183,27 @@ pub struct ActuatorCmd {
 }
 
 impl ActuatorCmd {
-    pub const PACKET_ID: u8 = 2;
+    pub const APID: u16 = 2;
+    pub const PACKET_TYPE: u16 = 0;
     pub const PAYLOAD_SIZE: u16 = 10;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
         let mut buf = [0u8; Self::ENCODED_SIZE];
         let mut off = 0;
-        write_bytes(&mut buf, &mut off, [PROTOCOL_VERSION, Self::PACKET_ID]);
-        write_bytes(&mut buf, &mut off, Self::PAYLOAD_SIZE.to_be_bytes());
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tick.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_heater_on.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tank_heater_on.to_be_bytes());
@@ -126,9 +216,21 @@ impl ActuatorCmd {
             return None;
         }
         let mut off = 0;
-        let [ver, id] = read_bytes::<2>(data, &mut off);
-        let len = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
-        if ver != PROTOCOL_VERSION || id != Self::PACKET_ID || len != Self::PAYLOAD_SIZE {
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
             return None;
         }
         Some(Self {
@@ -139,12 +241,18 @@ impl ActuatorCmd {
     }
 }
 
-/// fsw -> ground (via world): onboard housekeeping telemetry
+/// fsw -> ground: onboard housekeeping telemetry
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Housekeeping {
     pub tick: u64,
     pub utc_s: f64,
     pub met_s: f64,
+    pub x_m: f64,
+    pub y_m: f64,
+    pub z_m: f64,
+    pub vx_m_s: f64,
+    pub vy_m_s: f64,
+    pub vz_m_s: f64,
     pub lat_deg: f64,
     pub lon_deg: f64,
     pub alt_m: f64,
@@ -163,22 +271,40 @@ pub struct Housekeeping {
     pub battery_heater_on: u8,
     pub tank_heater_on: u8,
     pub limit_flags: u32,
+    pub event_count: u8,
 }
 
 impl Housekeeping {
-    pub const PACKET_ID: u8 = 3;
-    pub const PAYLOAD_SIZE: u16 = 139;
+    pub const APID: u16 = 3;
+    pub const PACKET_TYPE: u16 = 0;
+    pub const PAYLOAD_SIZE: u16 = 188;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
         let mut buf = [0u8; Self::ENCODED_SIZE];
         let mut off = 0;
-        write_bytes(&mut buf, &mut off, [PROTOCOL_VERSION, Self::PACKET_ID]);
-        write_bytes(&mut buf, &mut off, Self::PAYLOAD_SIZE.to_be_bytes());
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tick.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.utc_s.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.met_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.x_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.y_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.z_m.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vx_m_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vy_m_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.vz_m_s.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.lat_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.lon_deg.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.alt_m.to_be_bytes());
@@ -197,6 +323,7 @@ impl Housekeeping {
         write_bytes(&mut buf, &mut off, self.battery_heater_on.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tank_heater_on.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.limit_flags.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.event_count.to_be_bytes());
         buf
     }
 
@@ -206,15 +333,33 @@ impl Housekeeping {
             return None;
         }
         let mut off = 0;
-        let [ver, id] = read_bytes::<2>(data, &mut off);
-        let len = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
-        if ver != PROTOCOL_VERSION || id != Self::PACKET_ID || len != Self::PAYLOAD_SIZE {
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
             return None;
         }
         Some(Self {
             tick: u64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             utc_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             met_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            x_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            y_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            z_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vx_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vy_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            vz_m_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             lat_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             lon_deg: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             alt_m: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
@@ -233,11 +378,12 @@ impl Housekeeping {
             battery_heater_on: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             tank_heater_on: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             limit_flags: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
+            event_count: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
         })
     }
 }
 
-/// fsw -> ground (via world): onboard autonomous event (numeric ID + value, zero strings)
+/// fsw -> ground: onboard autonomous event (numeric ID + value, zero strings)
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Event {
     pub tick: u64,
@@ -248,16 +394,27 @@ pub struct Event {
 }
 
 impl Event {
-    pub const PACKET_ID: u8 = 4;
+    pub const APID: u16 = 4;
+    pub const PACKET_TYPE: u16 = 0;
     pub const PAYLOAD_SIZE: u16 = 27;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
     pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
         let mut buf = [0u8; Self::ENCODED_SIZE];
         let mut off = 0;
-        write_bytes(&mut buf, &mut off, [PROTOCOL_VERSION, Self::PACKET_ID]);
-        write_bytes(&mut buf, &mut off, Self::PAYLOAD_SIZE.to_be_bytes());
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tick.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.utc_s.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.event_id.to_be_bytes());
@@ -272,9 +429,21 @@ impl Event {
             return None;
         }
         let mut off = 0;
-        let [ver, id] = read_bytes::<2>(data, &mut off);
-        let len = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
-        if ver != PROTOCOL_VERSION || id != Self::PACKET_ID || len != Self::PAYLOAD_SIZE {
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
             return None;
         }
         Some(Self {
@@ -282,6 +451,146 @@ impl Event {
             utc_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             event_id: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
             severity: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            value: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+        })
+    }
+}
+
+/// ground -> fsw: telecommand uplink
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Command {
+    pub seq_id: u32,
+    pub cmd_id: u16,
+    pub arg_u64: u64,
+    pub arg_f64: f64,
+}
+
+impl Command {
+    pub const APID: u16 = 5;
+    pub const PACKET_TYPE: u16 = 1;
+    pub const PAYLOAD_SIZE: u16 = 22;
+    pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
+        let mut buf = [0u8; Self::ENCODED_SIZE];
+        let mut off = 0;
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.seq_id.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.cmd_id.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.arg_u64.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.arg_f64.to_be_bytes());
+        buf
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != Self::ENCODED_SIZE {
+            return None;
+        }
+        let mut off = 0;
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
+            return None;
+        }
+        Some(Self {
+            seq_id: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
+            cmd_id: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
+            arg_u64: u64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            arg_f64: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+        })
+    }
+}
+
+/// fsw -> ground: acknowledgement for a received telecommand
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CommandAck {
+    pub seq_id: u32,
+    pub cmd_id: u16,
+    pub status: u8,
+    pub value: f64,
+}
+
+impl CommandAck {
+    pub const APID: u16 = 6;
+    pub const PACKET_TYPE: u16 = 0;
+    pub const PAYLOAD_SIZE: u16 = 15;
+    pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        self.encode_with_seq(0)
+    }
+
+    #[must_use]
+    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {
+        let mut buf = [0u8; Self::ENCODED_SIZE];
+        let mut off = 0;
+        let word0 =
+            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);
+        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);
+        let word2 = Self::PAYLOAD_SIZE - 1;
+        write_bytes(&mut buf, &mut off, word0.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word1.to_be_bytes());
+        write_bytes(&mut buf, &mut off, word2.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.seq_id.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.cmd_id.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.status.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.value.to_be_bytes());
+        buf
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != Self::ENCODED_SIZE {
+            return None;
+        }
+        let mut off = 0;
+        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        let ver = (word0 >> 13) & 0x7;
+        let ptype = (word0 >> 12) & 0x1;
+        let sec_hdr = (word0 >> 11) & 0x1;
+        let apid = word0 & 0x7FF;
+        let seq_flags = (word1 >> 14) & 0x3;
+        if ver != CCSDS_VERSION
+            || ptype != Self::PACKET_TYPE
+            || sec_hdr != 0
+            || apid != Self::APID
+            || seq_flags != SEQ_FLAGS_STANDALONE
+            || word2 != Self::PAYLOAD_SIZE - 1
+        {
+            return None;
+        }
+        Some(Self {
+            seq_id: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
+            cmd_id: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
+            status: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             value: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
         })
     }

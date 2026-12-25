@@ -137,6 +137,12 @@ impl FlightSoftware {
             tick: sensor.tick,
             utc_s: sensor.utc_s,
             met_s: (sensor.utc_s - self.epoch_s).max(0.0),
+            x_m: sensor.x_m,
+            y_m: sensor.y_m,
+            z_m: sensor.z_m,
+            vx_m_s: sensor.vx_m_s,
+            vy_m_s: sensor.vy_m_s,
+            vz_m_s: sensor.vz_m_s,
             lat_deg: sensor.lat_deg,
             lon_deg: sensor.lon_deg,
             alt_m: sensor.alt_m,
@@ -155,6 +161,7 @@ impl FlightSoftware {
             battery_heater_on,
             tank_heater_on,
             limit_flags: self.limits.flags(),
+            event_count: u8::try_from(events.len()).unwrap_or(u8::MAX),
         };
 
         let out = StepOutput { hk, cmd, events };
@@ -173,6 +180,12 @@ mod tests {
         SensorTick {
             tick,
             utc_s: 1_000.0 + tick as f64,
+            x_m: 6_903_137.0,
+            y_m: 0.0,
+            z_m: 0.0,
+            vx_m_s: 0.0,
+            vy_m_s: 7_600.0,
+            vz_m_s: 0.0,
             lat_deg: 0.0,
             lon_deg: -0.1,
             alt_m: 525_000.0,
