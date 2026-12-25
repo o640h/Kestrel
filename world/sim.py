@@ -222,6 +222,7 @@ class Simulation:
                 dt=1.0,
                 altitude_m=alt_m,
                 shunted_power_w=self.power.shunted_power_w,
+                battery_loss_w=self.power.loss_power_w,
             )
 
             self.tick += 1

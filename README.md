@@ -5,14 +5,14 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 
 ![Kestrel](docs/assets/kestrel-dashboard.png)
 
-- **World:** orbital mechanics (two-body + J2), Sun/eclipse, and electrical power in Python
+- **World:** orbital mechanics (two-body + J2), Sun/eclipse, power, and 4-node thermal in Python
 - **Flight Software:** Rust autonomy and housekeeping running in lockstep over UDP
 - **Ground:** Textual terminal console with live `fsw` telemetry and a Natural Earth braille ground track (web console planned for Phase 3)
 
 Phase 1 (First Light) complete; Phase 2 (The Bus) in progress.
 
 ```text
-world/     orbital mechanics, frames, Sun/eclipse, power, simulation clock, UDP link
+world/     orbital mechanics, frames, Sun/eclipse, power, thermal, simulation clock, UDP link
 fsw/       Rust flight software crate (edition 2024, no unsafe, zero heap after startup)
 protocol/  single-file packet schema and Rust/Python code generator
 ground/    Textual terminal console and Natural Earth braille map

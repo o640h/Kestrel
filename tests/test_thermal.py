@@ -113,6 +113,21 @@ def test_shunted_power_stays_as_panel_heat() -> None:
     assert shunting.panel_c > charging.panel_c + 10.0
 
 
+def test_battery_losses_warm_battery() -> None:
+    """Charge/discharge conversion losses warm the battery node."""
+    tcfg = ThermalConfig()
+    normal = (0.0, 0.0, 1.0)
+    sun = (0.0, 0.0, -1.0)
+
+    no_loss = ThermalState()
+    with_loss = ThermalState()
+    for _ in range(1_000):
+        no_loss = step_thermal(no_loss, tcfg, normal, sun, True, 0.0, 60.0, battery_loss_w=0.0)
+        with_loss = step_thermal(with_loss, tcfg, normal, sun, True, 0.0, 60.0, battery_loss_w=5.0)
+
+    assert with_loss.battery_c > no_loss.battery_c + 0.4
+
+
 def test_configs_match_spacecraft_spec() -> None:
     """PowerConfig & ThermalConfig defaults stay aligned with missions/spacecraft.toml."""
     with Path("missions/spacecraft.toml").open("rb") as f:

@@ -19,12 +19,12 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
 - [x] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
 - [~] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log
-- [ ] Headless warm-up (~5 orbits before display) & updated `ground` telemetry + log display
+- [ ] Headless warm-up (~12+ orbits before display) & updated `ground` telemetry + log display
 
 ## Next up
 
 - Implement closed-loop hysteresis heater control, green/yellow/red limit monitors, and onboard event log in Rust `fsw/`.
-- Add headless warm-up (~5 orbits before display) and show heater states + event log in `ground/app.py`.
+- Add headless warm-up (~12+ orbits or settled initial temps) and show heater states + event log in `ground/app.py`.
 
 ## Notes for later
 

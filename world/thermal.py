@@ -121,6 +121,7 @@ def step_thermal(
     dt: float = 1.0,
     altitude_m: float = 525_000.0,
     shunted_power_w: float = 0.0,
+    battery_loss_w: float = 0.0,
 ) -> ThermalState:
     """Advance the 4-node spacecraft thermal network by dt seconds."""
     view_factor = earth_view_factor(altitude_m)
@@ -160,7 +161,7 @@ def step_thermal(
     q_bus_to_tank = config.g_bus_tank_w_k * (state.bus_k - state.tank_k)
 
     q_bus = bus_load_w + q_ir_bus - q_bus_to_panel - q_bus_to_battery - q_bus_to_tank
-    q_battery = q_bus_to_battery + battery_heater_w
+    q_battery = q_bus_to_battery + battery_heater_w + battery_loss_w
     q_panel = q_sun_panel + q_albedo_panel + q_ir_panel + q_bus_to_panel
     q_tank = q_bus_to_tank + tank_heater_w
 
