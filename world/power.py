@@ -8,13 +8,22 @@ from world.orbit import State
 
 @dataclass(frozen=True, slots=True)
 class PowerConfig:
-    """Power subsystem parameters."""
+    """Power subsystem parameters (aligned with missions/spacecraft.toml)."""
 
-    peak_array_w: float = 530.0  # 1.9m^2 top-deck cells facing sun
+    peak_array_w: float = 530.0  # 1.9 m^2 top-deck cells facing sun at 28 C BOL
+    array_hot_factor: float = 0.925  # warm-deck cell derating (~60 C)
+    array_ageing_factor: float = 1.0  # 1.0 at BOL; ~0.90 at 5-year EOL
     battery_capacity_j: float = 1_000.0 * 3_600.0  # 1.0 kWh = 3.6 MJ
-    bus_load_w: float = 60.0  # nominal avionics + comms bus load (spacecraft.toml)
+    charge_efficiency: float = 0.95  # Li-ion charging efficiency
+    discharge_efficiency: float = 0.96  # Li-ion discharging efficiency
+    bus_load_w: float = 60.0  # nominal avionics + comms bus load
     battery_heater_w: float = 15.0  # battery heater power when on
     tank_heater_w: float = 10.0  # propellant tank heater power when on
+
+    @property
+    def effective_peak_array_w(self) -> float:
+        """Effective peak array output (W) after thermal derating & ageing."""
+        return self.peak_array_w * self.array_hot_factor * self.array_ageing_factor
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +34,7 @@ class PowerState:
     array_power_w: float = 0.0
     load_power_w: float = 0.0
     shunted_power_w: float = 0.0  # excess solar power dumped when battery is full
+    loss_power_w: float = 0.0  # battery charge/discharge conversion losses (W)
 
     def soc(self, config: PowerConfig) -> float:
         """Battery state of charge in [0.0, 1.0]."""
@@ -72,20 +82,31 @@ def step_power(
     if tank_heater_on:
         load_w += config.tank_heater_w
 
-    raw_energy = power.battery_energy_j + (array_w - load_w) * dt
+    net_w = array_w - load_w
     shunted_w = 0.0
+    loss_w = 0.0
 
-    if raw_energy > config.battery_capacity_j:
-        shunted_w = (raw_energy - config.battery_capacity_j) / dt
-        new_energy = config.battery_capacity_j
-    elif raw_energy < 0.0:
-        new_energy = 0.0
+    if net_w >= 0.0:
+        room_j = config.battery_capacity_j - power.battery_energy_j
+        max_in_j = room_j / config.charge_efficiency
+        available_j = net_w * dt
+        accepted_j = min(available_j, max_in_j)
+        new_energy = min(
+            config.battery_capacity_j,
+            power.battery_energy_j + accepted_j * config.charge_efficiency,
+        )
+        loss_w = accepted_j * (1.0 - config.charge_efficiency) / dt
+        shunted_w = (available_j - accepted_j) / dt
     else:
-        new_energy = raw_energy
+        need_w = -net_w
+        draw_j = min(power.battery_energy_j, (need_w / config.discharge_efficiency) * dt)
+        new_energy = power.battery_energy_j - draw_j
+        loss_w = draw_j * (1.0 - config.discharge_efficiency) / dt
 
     return PowerState(
         battery_energy_j=new_energy,
         array_power_w=array_w,
         load_power_w=load_w,
         shunted_power_w=shunted_w,
+        loss_power_w=loss_w,
     )

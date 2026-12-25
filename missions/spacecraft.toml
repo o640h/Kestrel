@@ -1,6 +1,6 @@
 # Kestrel reference spacecraft budget
 #
-# REFERENCE ONLY: not yet loaded by `world/`. Values get wired in as each subsystem lands.
+# REFERENCE ONLY: design budget checked by tests; not loaded by `world/` at runtime.
 # Baseline is the 525 km, 10:30 SSO craft. Keys starting `vleo_` are the optional branch:
 # park at 300 km, dive to 250 km.
 #

@@ -120,7 +120,7 @@ class Simulation:
             nadir_deck_normal(self.state),
             init_sun,
             init_eclipsed,
-            self.power_config.peak_array_w,
+            self.power_config.effective_peak_array_w,
         )
         self.power = PowerState(
             battery_energy_j=0.80 * self.power_config.battery_capacity_j,
@@ -189,7 +189,7 @@ class Simulation:
                 deck_normal,
                 sun_dir,
                 in_eclipse,
-                self.power_config.peak_array_w,
+                self.power_config.effective_peak_array_w,
             )
             bat_heater = bool(self.last_cmd.battery_heater_on) if self.last_cmd else False
             tank_heater = bool(self.last_cmd.tank_heater_on) if self.last_cmd else False

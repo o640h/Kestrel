@@ -22,7 +22,7 @@ def test_solar_array_cosine_law_and_eclipse() -> None:
 
 
 def test_energy_balances_over_one_orbit() -> None:
-    """Over one full 525 km orbit: energy_in == energy_out + delta_stored + energy_shunted."""
+    """Over one full 525 km orbit: in == out + delta_stored + shunted + battery losses."""
     cfg = MissionConfig.from_file(SSO_MISSION)
     sim = Simulation(cfg, mode="scenario")
     pcfg = PowerConfig()
@@ -32,13 +32,14 @@ def test_energy_balances_over_one_orbit() -> None:
     energy_in = 0.0
     energy_out = 0.0
     energy_shunted = 0.0
+    energy_lost = 0.0
 
     steps = int(sim.period_s)
     for _ in range(steps):
         sun_dir = sun_direction_eci(sim.utc)
         eclipsed = is_in_eclipse(sim.state, sun_dir)
         array_w = solar_array_power(
-            nadir_deck_normal(sim.state), sun_dir, eclipsed, pcfg.peak_array_w
+            nadir_deck_normal(sim.state), sun_dir, eclipsed, pcfg.effective_peak_array_w
         )
         power = step_power(
             power, pcfg, array_w=array_w, battery_heater_on=eclipsed, tank_heater_on=False, dt=1.0
@@ -46,14 +47,18 @@ def test_energy_balances_over_one_orbit() -> None:
         energy_in += power.array_power_w * 1.0
         energy_out += power.load_power_w * 1.0
         energy_shunted += power.shunted_power_w * 1.0
+        energy_lost += power.loss_power_w * 1.0
         sim.step(1)
 
     delta_stored = power.battery_energy_j - start_energy
-    assert energy_in == pytest.approx(energy_out + delta_stored + energy_shunted, abs=1e-6)
+    assert energy_lost > 0.0
+    assert energy_in == pytest.approx(
+        energy_out + delta_stored + energy_shunted + energy_lost, abs=1e-6
+    )
 
-    # Sanity check against estimate: flat deck in 10:30 SSO averages 150-180 W
+    # Sanity check against spec: warm flat deck in 10:30 SSO averages ~149 W
     avg_array_w = energy_in / steps
-    assert 120 < avg_array_w < 200.0
+    assert 135.0 < avg_array_w < 165.0
 
 
 def test_full_battery_shunts_excess_power() -> None:
@@ -65,12 +70,13 @@ def test_full_battery_shunts_excess_power() -> None:
     energy_in = 0.0
     energy_out = 0.0
     energy_shunted = 0.0
+    energy_lost = 0.0
 
     for _ in range(200):
         power = step_power(
             power,
             pcfg,
-            array_w=pcfg.peak_array_w,
+            array_w=pcfg.effective_peak_array_w,
             battery_heater_on=False,
             tank_heater_on=False,
             dt=1.0,
@@ -78,8 +84,12 @@ def test_full_battery_shunts_excess_power() -> None:
         energy_in += power.array_power_w
         energy_out += power.load_power_w
         energy_shunted += power.shunted_power_w
+        energy_lost += power.loss_power_w
 
     delta_stored = power.battery_energy_j - start_energy
     assert power.battery_energy_j == pytest.approx(pcfg.battery_capacity_j)
     assert energy_shunted > 0.0
-    assert energy_in == pytest.approx(energy_out + delta_stored + energy_shunted, abs=1e-6)
+    assert energy_lost > 0.0
+    assert energy_in == pytest.approx(
+        energy_out + delta_stored + energy_shunted + energy_lost, abs=1e-6
+    )

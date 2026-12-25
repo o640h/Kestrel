@@ -119,11 +119,15 @@ def test_configs_match_spacecraft_spec() -> None:
         spec = tomllib.load(f)
 
     pcfg = PowerConfig()
-    assert pcfg.peak_array_w == spec["power"]["array_peak_bol_w"]
-    assert pcfg.battery_capacity_j == spec["power"]["battery_capacity_j"]
-    assert pcfg.bus_load_w == spec["power"]["bus_load_w"]
-    assert pcfg.battery_heater_w == spec["power"]["battery_heater_w"]
-    assert pcfg.tank_heater_w == spec["power"]["tank_heater_w"]
+    p = spec["power"]
+    assert pcfg.peak_array_w == p["array_peak_bol_w"]
+    assert pcfg.array_hot_factor == p["array_hot_factor_frac"]
+    assert pcfg.battery_capacity_j == p["battery_capacity_j"]
+    assert pcfg.charge_efficiency == p["battery_charge_efficiency_frac"]
+    assert pcfg.discharge_efficiency == p["battery_discharge_efficiency_frac"]
+    assert pcfg.bus_load_w == p["bus_load_w"]
+    assert pcfg.battery_heater_w == p["battery_heater_w"]
+    assert pcfg.tank_heater_w == p["tank_heater_w"]
 
     tcfg = ThermalConfig()
     th = spec["thermal"]
