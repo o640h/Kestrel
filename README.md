@@ -5,18 +5,20 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 
 ![Kestrel](docs/assets/kestrel-iso.png)
 
-- **World:** orbital mechanics, power, thermal, atmosphere, propulsion and attitude in Python
-- **Flight Software:** Rust autonomy, estimation, control and housekeeping over UDP
-- **Ground:** a quiet Textual terminal console with live or stale telemetry, pass bars and braille ground tracks
+- **World:** orbital mechanics (two-body + J2), Sun/eclipse, and electrical power in Python
+- **Flight Software:** Rust autonomy and housekeeping running in lockstep over UDP
+- **Ground:** Textual terminal console with live `fsw` telemetry and a Natural Earth braille ground track (web console planned for Phase 3)
 
-Phase 1 (First Light) complete; Phase 2 (The Bus) next.
+Phase 1 (First Light) complete; Phase 2 (The Bus) in progress.
 
 ```text
-world/     orbital mechanics, frames, Sun/eclipse, simulation clock
+world/     orbital mechanics, frames, Sun/eclipse, power, simulation clock, UDP link
+fsw/       Rust flight software crate (edition 2024, no unsafe, zero heap after startup)
+protocol/  single-file packet schema and Rust/Python code generator
 ground/    Textual terminal console and Natural Earth braille map
 missions/  mission configuration files (sso.toml)
-tests/     physics verification against analytic answers and skyfield
-docs/      project plan, progress, commands and design views
+tests/     physics, packet, and cross-process UDP verification
+docs/      project plan, progress, commands, maths guide and design views
 ```
 
 `uv sync`, then `just run` (LIVE) or `just run-scenario 100` (time warp).

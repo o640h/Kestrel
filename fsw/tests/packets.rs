@@ -31,6 +31,7 @@ fn sensor_tick_encodes_ieee754_big_endian_and_round_trips_all_fields() {
         array_power_w: 0.0,
         battery_soc: 0.74,
         load_power_w: 112.5,
+        shunted_power_w: 0.0,
         bus_temp_c: 18.2,
         battery_temp_c: 4.1,
         panel_temp_c: -32.5,

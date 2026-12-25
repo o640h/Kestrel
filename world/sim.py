@@ -148,6 +148,7 @@ class Simulation:
             array_power_w=self.power.array_power_w,
             battery_soc=self.power.soc(self.power_config),
             load_power_w=self.power.load_power_w,
+            shunted_power_w=self.power.shunted_power_w,
             bus_temp_c=18.0,
             battery_temp_c=10.0,
             panel_temp_c=20.0,

@@ -23,15 +23,16 @@ class SensorTick:
     array_power_w: float
     battery_soc: float
     load_power_w: float
+    shunted_power_w: float
     bus_temp_c: float
     battery_temp_c: float
     panel_temp_c: float
     tank_temp_c: float
 
     PACKET_ID: ClassVar[int] = 1
-    PAYLOAD_SIZE: ClassVar[int] = 105
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 105
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddBddddddd")
+    PAYLOAD_SIZE: ClassVar[int] = 113
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 113
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddBdddddddd")
 
     def encode(self) -> bytes:
         header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
@@ -46,6 +47,7 @@ class SensorTick:
             self.array_power_w,
             self.battery_soc,
             self.load_power_w,
+            self.shunted_power_w,
             self.bus_temp_c,
             self.battery_temp_c,
             self.panel_temp_c,
@@ -118,6 +120,7 @@ class Housekeeping:
     array_power_w: float
     battery_soc: float
     load_power_w: float
+    shunted_power_w: float
     bus_temp_c: float
     battery_temp_c: float
     panel_temp_c: float
@@ -127,9 +130,9 @@ class Housekeeping:
     limit_flags: int
 
     PACKET_ID: ClassVar[int] = 3
-    PAYLOAD_SIZE: ClassVar[int] = 131
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 131
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddIBdddddddBBI")
+    PAYLOAD_SIZE: ClassVar[int] = 139
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 139
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddIBddddddddBBI")
 
     def encode(self) -> bytes:
         header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
@@ -147,6 +150,7 @@ class Housekeeping:
             self.array_power_w,
             self.battery_soc,
             self.load_power_w,
+            self.shunted_power_w,
             self.bus_temp_c,
             self.battery_temp_c,
             self.panel_temp_c,

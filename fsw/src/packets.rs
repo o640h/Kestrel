@@ -28,6 +28,7 @@ pub struct SensorTick {
     pub array_power_w: f64,
     pub battery_soc: f64,
     pub load_power_w: f64,
+    pub shunted_power_w: f64,
     pub bus_temp_c: f64,
     pub battery_temp_c: f64,
     pub panel_temp_c: f64,
@@ -36,7 +37,7 @@ pub struct SensorTick {
 
 impl SensorTick {
     pub const PACKET_ID: u8 = 1;
-    pub const PAYLOAD_SIZE: u16 = 105;
+    pub const PAYLOAD_SIZE: u16 = 113;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -55,6 +56,7 @@ impl SensorTick {
         write_bytes(&mut buf, &mut off, self.array_power_w.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_soc.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.load_power_w.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.shunted_power_w.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.bus_temp_c.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_temp_c.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.panel_temp_c.to_be_bytes());
@@ -84,6 +86,7 @@ impl SensorTick {
             array_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_soc: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             load_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            shunted_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             bus_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             panel_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
@@ -152,6 +155,7 @@ pub struct Housekeeping {
     pub array_power_w: f64,
     pub battery_soc: f64,
     pub load_power_w: f64,
+    pub shunted_power_w: f64,
     pub bus_temp_c: f64,
     pub battery_temp_c: f64,
     pub panel_temp_c: f64,
@@ -163,7 +167,7 @@ pub struct Housekeeping {
 
 impl Housekeeping {
     pub const PACKET_ID: u8 = 3;
-    pub const PAYLOAD_SIZE: u16 = 131;
+    pub const PAYLOAD_SIZE: u16 = 139;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -185,6 +189,7 @@ impl Housekeeping {
         write_bytes(&mut buf, &mut off, self.array_power_w.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_soc.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.load_power_w.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.shunted_power_w.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.bus_temp_c.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_temp_c.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.panel_temp_c.to_be_bytes());
@@ -220,6 +225,7 @@ impl Housekeeping {
             array_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_soc: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             load_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            shunted_power_w: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             bus_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             panel_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),

@@ -1,9 +1,7 @@
 import math
 from datetime import UTC, datetime
-from typing import Any
 
 import pytest
-from skyfield.api import Loader
 
 from world.constants import R_EARTH
 from world.orbit import State
@@ -39,27 +37,31 @@ def test_cylindrical_eclipse_geometry() -> None:
     assert is_in_eclipse(just_inside, sun_dir)
 
 
-@pytest.mark.parametrize(
-    "dt",
-    [
+# Precomputed JPL DE421 ICRF (J2000) Earth-to-Sun unit vectors via Skyfield,
+# saved here so tests run completely offline without downloading de421.bsp.
+_DE421_SUN_REFS = [
+    (
         datetime(2026, 3, 20, 12, 0, 0, tzinfo=UTC),  # March equinox
-        datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC),  # June Solstice
+        (0.999965375872, -0.007633503291, -0.003313107957),
+    ),
+    (
+        datetime(2026, 6, 21, 12, 0, 0, tzinfo=UTC),  # June solstice
+        (0.003900983729, 0.917499378818, 0.397718081301),
+    ),
+    (
         datetime(2026, 9, 22, 12, 0, 0, tzinfo=UTC),  # September equinox
+        (-0.999886641237, 0.013812618935, 0.005993015479),
+    ),
+    (
         datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC),  # December solstice
-    ],
-)
-def test_sun_direction_matches_skyfield(dt: datetime) -> None:
+        (-0.013063821468, -0.917429755082, -0.397683267260),
+    ),
+]
+
+
+@pytest.mark.parametrize(("dt", "ref"), _DE421_SUN_REFS)
+def test_sun_direction_matches_skyfield(dt: datetime, ref: tuple[float, float, float]) -> None:
     """Hand-coded Sun direction matches JPL DE421 across all four seasons."""
-    load = Loader(".cache/skyfield")
-    ts = load.timescale(builtin=True)
-    eph: Any = load("de421.bsp")
-
-    # Skyfield unit vector from Earth to Sun in ICRF (J2000)
-    t = ts.from_datetime(dt)
-    vec = eph["earth"].at(t).observe(eph["sun"]).position.au
-    norm = math.sqrt(vec[0] ** 2 + vec[1] ** 2 + vec[2] ** 2)
-    ref = (vec[0] / norm, vec[1] / norm, vec[2] / norm)
-
     sx, sy, sz = sun_direction_eci(dt)
     dot = max(-1.0, min(1.0, sx * ref[0] + sy * ref[1] + sz * ref[2]))
     angle_deg = math.degrees(math.acos(dot))

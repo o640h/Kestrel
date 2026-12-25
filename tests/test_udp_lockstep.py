@@ -20,6 +20,7 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
         array_power_w=array_power_w,
         battery_soc=0.80,
         load_power_w=100.0,
+        shunted_power_w=0.0,
         bus_temp_c=18.0,
         battery_temp_c=10.0,
         panel_temp_c=20.0,

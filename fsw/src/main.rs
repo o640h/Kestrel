@@ -19,7 +19,7 @@ fn parse_args() -> Config {
         port: 9001,
         epoch_s: 0.0,
         start_orbit: 1,
-        idle_timeout_s: 30.0,
+        idle_timeout_s: 600.0,
     };
     let mut args = env::args().skip(1);
 

@@ -7,7 +7,7 @@ It starts as a basic satellite and grows: power, thermal, comms, propulsion, a m
 ## Ground Rules
 
 - Learning project. Mostly handwritten code, with AI assistance. I write fsw myself and use AI to explain and review it.
-- fsw is Rust (edition 2024) from the start. world and ground are Python.
+- fsw is Rust (edition 2024) from the start. world is Python; ground starts as a lightweight Python/Textual TUI (Phases 1–2) and moves to a thin TypeScript/React web console in Phase 3.
 - Hand-code the physics. Libraries (`scipy`, `pymsis`, `skyfield`) appear **only in tests**, as reference answers my code must match.
 - One exception: fsw may use `nalgebra` for matrix maths, with fixed-size stack types so it never allocates on the heap. The estimators themselves are still hand-written.
 - Every phase ends with a check against something known, **and something new on screen**.
@@ -77,7 +77,8 @@ The housekeeping a real bus reports, with the first real flight software.
 Becomes an ops console.
 
 - CCSDS Space Packet headers on the generated packets.
-- Ground stations, acquisition and loss of signal, pass bar.
+- Split `ground` out from `world` into its own process, and move from the Textual TUI to a thin TypeScript/React web console (3D globe, live/stale telemetry, sparklines with dump gaps, pass table, event log and command console).
+- Ground stations, acquisition and loss of signal, pass schedule.
 - Live telemetry in contact, marked stale outside it.
 - Onboard recorder, dumped at each pass.
 - Commands with acknowledgements.
@@ -219,32 +220,17 @@ The orbit does not need to be integrated at 50 Hz: a 1 s RK4 step is already far
 
 ## Ground Display
 
-Quiet columns: no boxes, with alignment and whitespace doing the grouping.
+Monochrome dark ops console: calm alignment, high information density, and colour reserved for state and warnings.
 
-```
-kestrel   hold · eclipse                                 14:32:07 utc
-
-  altitude      525.3 km      battery     74 %       bus      18.2 °c
-  period        95.12 min     arrays       0 w        battery   4.1 °c  heater
-  krypton        4.6 kg       load       112 w        tank     11.6 °c
-  pointing      sun
-
-  next pass     svalbard in 12m 44s    max el 38°    telemetry stale 41m
-
-  14:32:03   battery heater on
-```
-
-- **No borders.** Groups are separated by space and alignment, not lines.
-- **Lowercase labels in dim grey, values in near-white,** units dim.
-- **One accent colour** (teal) for live state and countdowns. Amber for warnings, red only for alarms.
-- **Stale values** dim to grey and show their age.
-- **Sparklines only where trends matter:** altitude, battery, temperatures.
-- **Layout:** a header line (name, mode, sunlit or eclipse, UTC), the event log at the bottom, one line per event.
-- **Screens switched by key:** overview, power and thermal, orbit and ground track, propulsion, commands, log.
-- **Graphics in braille, no globe:**
-  - The track screen is a flat world map drawn in braille dots: coastlines, terrain relief, half an orbit behind and half ahead, coverage circles, and a soft day/night shade.
-  - The attitude view (Phase 7) is a monochrome hidden-line drawing of the plate model, also in braille: project the plates, record which face is visible at each dot, and draw where neighbouring dots show different faces.
-  - Dependencies: `textual`, Natural Earth's public-domain 1:50m land and lake outlines and a 0.5° elevation grid from the Terrain Tiles open dataset (both data only), and optionally Pillow for the visible-face grid.
+- **Phases 1–2 (Textual TUI):** a lightweight terminal console with quiet columns, lowercase dim labels, near-white values, and a flat Natural Earth braille ground track (kept as a lightweight CLI view later).
+- **Phase 3+ (Web console):** a thin TypeScript/React frontend driven by telemetry and commands over WebSocket from the `ground` process (no physics in the browser):
+  - **Centre:** 3D dark globe with city lights, orbit arc, ground station links, and pass footprints.
+  - **Left rail:** compact subsystem readouts (orbit, ECI state vector, power, thermal, propulsion, radio, flight software) with subtle range bars.
+  - **Right panels:** upcoming pass schedule, smooth sparklines (battery, net power, bus/battery/panel/tank temperatures — showing explicit gaps while recorder dumps are in progress), 3D wireframe attitude view of the plate model (Phase 7), power-flow diagram, event log, and interactive command console.
+- **Visual discipline (both UIs):**
+  - Dim labels, near-white values, quiet units.
+  - Stale values dim and show their age outside contact.
+  - Amber for warnings, red only for alarms.
 
 ---
 

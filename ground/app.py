@@ -112,7 +112,7 @@ def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
     """2x2 electrical power telemetry block."""
     soc_pct = hk.battery_soc * 100.0
     bat_style = _AMBER if hk.battery_soc < 0.30 else _VALUE
-    net_w = hk.array_power_w - hk.load_power_w
+    net_w = hk.array_power_w - hk.load_power_w - hk.shunted_power_w
     if net_w > 0.5:
         net_val = f"+{net_w:.0f}"
         net_style = _ACCENT
