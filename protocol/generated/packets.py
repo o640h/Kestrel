@@ -176,12 +176,54 @@ class Housekeeping:
         return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
 
 
-type Packet = SensorTick | ActuatorCmd | Housekeeping
+@dataclass(frozen=True, slots=True)
+class Event:
+    """fsw -> ground (via world): onboard autonomous event (numeric ID + value, zero strings)"""
+
+    tick: int
+    utc_s: float
+    event_id: int
+    severity: int
+    value: float
+
+    PACKET_ID: ClassVar[int] = 4
+    PAYLOAD_SIZE: ClassVar[int] = 27
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 27
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdHBd")
+
+    def encode(self) -> bytes:
+        header = HEADER_STRUCT.pack(PROTOCOL_VERSION, self.PACKET_ID, self.PAYLOAD_SIZE)
+        return header + self._STRUCT.pack(
+            self.tick,
+            self.utc_s,
+            self.event_id,
+            self.severity,
+            self.value,
+        )
+
+    @classmethod
+    def decode(cls, data: bytes) -> Event:
+        if len(data) != cls.ENCODED_SIZE:
+            raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
+        ver, pkt_id, payload_len = HEADER_STRUCT.unpack_from(data, 0)
+        if ver != PROTOCOL_VERSION:
+            raise ValueError(f"version mismatch: got {ver}, expected {PROTOCOL_VERSION}")
+        if pkt_id != cls.PACKET_ID:
+            raise ValueError(f"packet id mismatch: got {pkt_id}, expected {cls.PACKET_ID}")
+        if payload_len != cls.PAYLOAD_SIZE:
+            raise ValueError(
+                f"payload length mismatch: got {payload_len}, expected {cls.PAYLOAD_SIZE}"
+            )
+        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+
+
+type Packet = SensorTick | ActuatorCmd | Housekeeping | Event
 
 _BY_ID: dict[int, type[Packet]] = {
     SensorTick.PACKET_ID: SensorTick,
     ActuatorCmd.PACKET_ID: ActuatorCmd,
     Housekeeping.PACKET_ID: Housekeeping,
+    Event.PACKET_ID: Event,
 }
 
 

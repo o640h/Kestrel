@@ -18,13 +18,12 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Lockstep UDP loop: `world` (Python) ↔ `fsw` (Rust) (`ground` splits out into its own process at the start of Phase 3)
 - [x] Power model in `world`: solar arrays (Sun angle), battery SoC, bus & heater loads
 - [x] Thermal model in `world`: single node first, then bus, battery, panels, propellant tank
-- [~] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log
-- [ ] Headless warm-up (~12+ orbits before display) & updated `ground` telemetry + log display
+- [x] `fsw` (Rust): heater control, housekeeping telemetry with green/yellow/red limits, event log
+- [~] Headless warm-up (~12+ orbits before display) & updated `ground` telemetry + log display
 
 ## Next up
 
-- Implement closed-loop hysteresis heater control, green/yellow/red limit monitors, and onboard event log in Rust `fsw/`.
-- Add headless warm-up (~12+ orbits or settled initial temps) and show heater states + event log in `ground/app.py`.
+- Add headless warm-up (~12+ orbits before display) so LIVE starts mid-cycle with a settled battery and temperatures, completing Phase 2.
 
 ## Notes for later
 
@@ -32,3 +31,4 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - **Warm-up:** start close to settled temperatures (or run ~12+ orbits) so the battery is genuinely mid-cycle on first display.
 - **Datasheets (Phases 5–6):** double-check the Simera camera model and 200 W krypton Hall thruster datasheet before locking Phase 5–6 constants.
 - **Phase 3 ground & web console:** split `ground` out of `world` (stop the map reading `sim.state`, add ECI position/velocity to `SensorTick` & `Housekeeping`), transition from the Textual TUI to a TypeScript/React web console (3D globe, live/stale telemetry, sparklines with dump gaps, pass table, event log, command console), and add X-band transmitter power load during passes.
+- **Protocol & event log (Phase 3):** add `event_count` to `Housekeeping` so lost `Event` packets trigger a resend, add read-back iteration on `EventLog` for `DUMP_STORED`, and generate event/limit constants from `protocol/packets.toml`.

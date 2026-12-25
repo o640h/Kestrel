@@ -133,3 +133,52 @@ def test_simulation_steps_lockstep_with_rust_fsw() -> None:
         assert abs(sim.last_hk.speed_m_s - 7_600.0) < 50.0
         assert sim.last_hk.orbit_num == 1
         assert abs(sim.last_hk.period_s - sim.period_s) < 15.0
+
+
+@pytest.mark.integration
+def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
+    """Normal heater cycle (4.5 C) stays green; colder battery (2.5 C) trips yellow warning."""
+    with FswLink(epoch_s=1_000.0) as link:
+        cool = SensorTick(
+            tick=1,
+            utc_s=1_001.0,
+            lat_deg=0.0,
+            lon_deg=0.0,
+            alt_m=525_000.0,
+            speed_m_s=7_600.0,
+            sun_visible=0,
+            array_power_w=0.0,
+            battery_soc=0.80,
+            load_power_w=60.0,
+            shunted_power_w=0.0,
+            bus_temp_c=18.0,
+            battery_temp_c=4.5,
+            panel_temp_c=-30.0,
+            tank_temp_c=5.0,
+        )
+        hk1, cmd1 = link.step(cool)
+        assert cmd1.battery_heater_on == 1
+        assert hk1.limit_flags == 0
+        assert {ev.event_id for ev in link.last_events} == {3}  # EVENT_BAT_HEATER_ON only
+
+        cold = SensorTick(
+            tick=2,
+            utc_s=1_002.0,
+            lat_deg=0.0,
+            lon_deg=0.0,
+            alt_m=525_000.0,
+            speed_m_s=7_600.0,
+            sun_visible=0,
+            array_power_w=0.0,
+            battery_soc=0.80,
+            load_power_w=75.0,
+            shunted_power_w=0.0,
+            bus_temp_c=18.0,
+            battery_temp_c=2.5,
+            panel_temp_c=-35.0,
+            tank_temp_c=5.0,
+        )
+        hk2, cmd2 = link.step(cold)
+        assert cmd2.battery_heater_on == 1
+        assert hk2.limit_flags != 0
+        assert 10 in {ev.event_id for ev in link.last_events}  # EVENT_LIMIT_YELLOW

@@ -89,7 +89,7 @@ imager_load_w = 25.0              # [est] 5.8 W camera (Simera) + processor, sto
 imager_standby_w = 2.5            # [pub] Simera idle or readout power
 x_band_load_w = 25.0              # [est] DC input for 2 W RF; no DC figure was found in datasheets
 thruster_load_w = 200.0           # [doc] PPU input while firing; BHT-200 takes 250 W (SoA)
-battery_heater_w = 15.0           # [doc] on/off heater; holds the battery above 5 C in world/thermal.py
+battery_heater_w = 15.0           # [doc] on/off heater; fsw will hold the battery above ~5 C
 tank_heater_w = 10.0              # [doc] on/off heater; rarely needed for krypton, see [thermal]
 
 [thermal]

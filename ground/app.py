@@ -1,6 +1,7 @@
 """Phase 1 Textual dashboard for Kestrel: quiet columns and braille ground track."""
 
 import argparse
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -11,7 +12,7 @@ from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
 from ground.map import map_size, render_ground_track
-from protocol.generated.packets import Housekeeping
+from protocol.generated.packets import Event, Housekeeping
 from world.link import FswLink
 from world.sim import MissionConfig, RunMode, Simulation
 
@@ -23,6 +24,88 @@ _VALUE = "#f1f5f9"
 _ACCENT = "#f6c177"
 _AMBER = "#eb6f92"
 _DIM = "#8394ad"
+
+# limit_flags bitmasks (mirroring fsw/src/limits.rs)
+_LIM_BAT_SOC_Y = 1 << 0
+_LIM_BAT_SOC_R = 1 << 1
+_LIM_BAT_TEMP_Y = 1 << 2
+_LIM_BAT_TEMP_R = 1 << 3
+_LIM_BUS_TEMP_Y = 1 << 4
+_LIM_BUS_TEMP_R = 1 << 5
+_LIM_TANK_TEMP_Y = 1 << 6
+_LIM_TANK_TEMP_R = 1 << 7
+
+_LIMIT_NAMES: tuple[tuple[int, str], ...] = (
+    (_LIM_BAT_SOC_R, "battery soc red"),
+    (_LIM_BAT_SOC_Y, "battery soc yellow"),
+    (_LIM_BAT_TEMP_R, "battery temp red"),
+    (_LIM_BAT_TEMP_Y, "battery temp yellow"),
+    (_LIM_BUS_TEMP_R, "bus temp red"),
+    (_LIM_BUS_TEMP_Y, "bus temp yellow"),
+    (_LIM_TANK_TEMP_R, "tank temp red"),
+    (_LIM_TANK_TEMP_Y, "tank temp yellow"),
+)
+
+
+def _limit_style(flags: int, yellow_bit: int, red_bit: int) -> str:
+    if flags & red_bit:
+        return _AMBER
+    if flags & yellow_bit:
+        return _ACCENT
+    return _VALUE
+
+
+def _describe_event(ev: Event) -> str:
+    """Format a numeric onboard Event packet into a concise human-readable line."""
+    if ev.event_id == 1:
+        return f"eclipse entry, battery {ev.value * 100.0:.1f} %"
+    if ev.event_id == 2:
+        return f"eclipse exit, battery {ev.value * 100.0:.1f} %"
+    if ev.event_id == 3:
+        return f"battery heater on at {ev.value:.1f} °C"
+    if ev.event_id == 4:
+        return f"battery heater off at {ev.value:.1f} °C"
+    if ev.event_id == 5:
+        return f"tank heater on at {ev.value:.1f} °C"
+    if ev.event_id == 6:
+        return f"tank heater off at {ev.value:.1f} °C"
+    bits = int(ev.value)
+    names = [name for bit, name in _LIMIT_NAMES if bits & bit]
+    label = ", ".join(names) if names else f"0x{bits:02x}"
+    if ev.event_id == 10:
+        return f"limit warning: {label}"
+    if ev.event_id == 11:
+        return f"limit alarm: {label}"
+    if ev.event_id == 12:
+        return f"limit cleared: {label}"
+    return f"event #{ev.event_id} ({ev.value:.2f})"
+
+
+def _format_events(events: Sequence[Event], width: int, max_lines: int = 3) -> tuple[Text, int]:
+    """Render the most recent onboard events centred beneath the telemetry block."""
+    recent = list(events)[-max_lines:]
+    if not recent:
+        return Text(""), 0
+
+    rendered: list[Text] = []
+    for ev in reversed(recent):
+        ts = datetime.fromtimestamp(ev.utc_s, tz=UTC).strftime("%H:%M:%S")
+        msg_style = _AMBER if ev.severity == 2 else (_ACCENT if ev.severity == 1 else _LABEL)
+        line = Text()
+        line.append(ts, style=_DIM)
+        line.append("   ")
+        line.append(_describe_event(ev), style=msg_style)
+        rendered.append(line)
+
+    block_w = max(len(line.plain) for line in rendered)
+    left_pad = max(0, (width - block_w) // 2)
+    out = Text()
+    for i, line in enumerate(rendered):
+        if i > 0:
+            out.append("\n")
+        out.append(" " * left_pad)
+        out.append_text(line)
+    return out, len(rendered)
 
 
 def _format_met(seconds: float) -> str:
@@ -111,7 +194,7 @@ def _format_orbit_block(hk: Housekeeping) -> tuple[list[Text], int]:
 def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
     """2x2 electrical power telemetry block."""
     soc_pct = hk.battery_soc * 100.0
-    bat_style = _AMBER if hk.battery_soc < 0.30 else _VALUE
+    bat_style = _limit_style(hk.limit_flags, _LIM_BAT_SOC_Y, _LIM_BAT_SOC_R)
     net_w = hk.array_power_w - hk.load_power_w - hk.shunted_power_w
     if net_w > 0.5:
         net_val = f"+{net_w:.0f}"
@@ -143,25 +226,30 @@ def _format_power_block(hk: Housekeeping) -> tuple[list[Text], int]:
 
 
 def _format_thermal_block(hk: Housekeeping) -> tuple[list[Text], int]:
-    """2x2 thermal telemetry block (bus, battery, panels, tank in deg C)."""
-    bat_style = _AMBER if hk.battery_temp_c < 5.0 else _VALUE
-    tank_style = _AMBER if hk.tank_temp_c < -5.0 else _VALUE
+    """2x2 thermal telemetry block (bus, battery, panels, tank in deg C + heater state)."""
+    bus_style = _limit_style(hk.limit_flags, _LIM_BUS_TEMP_Y, _LIM_BUS_TEMP_R)
+    bat_style = _limit_style(hk.limit_flags, _LIM_BAT_TEMP_Y, _LIM_BAT_TEMP_R)
+    tank_style = _limit_style(hk.limit_flags, _LIM_TANK_TEMP_Y, _LIM_TANK_TEMP_R)
     gap = "   "
 
+    bat_cell = _format_cell("battery", f"{hk.battery_temp_c:5.1f}", "°C", 9, bat_style)
+    if hk.battery_heater_on:
+        bat_cell.append(" htr", style=_ACCENT)
+    else:
+        bat_cell.append("    ")
+
+    bus_cell = _format_cell("bus", f"{hk.bus_temp_c:5.1f}", "°C", 9, bus_style)
+    bus_cell.append("    ")
+
+    tank_cell = _format_cell("tank", f"{hk.tank_temp_c:5.1f}", "°C", 8, tank_style)
+    if hk.tank_heater_on:
+        tank_cell.append(" htr", style=_ACCENT)
+
     row1 = _join_row(
-        (
-            _format_cell("bus", f"{hk.bus_temp_c:5.1f}", "°C", 9, _VALUE),
-            _format_cell("panels", f"{hk.panel_temp_c:5.1f}", "°C", 8, _VALUE),
-        ),
+        (bus_cell, _format_cell("panels", f"{hk.panel_temp_c:5.1f}", "°C", 8, _VALUE)),
         gap,
     )
-    row2 = _join_row(
-        (
-            _format_cell("battery", f"{hk.battery_temp_c:5.1f}", "°C", 9, bat_style),
-            _format_cell("tank", f"{hk.tank_temp_c:5.1f}", "°C", 8, tank_style),
-        ),
-        gap,
-    )
+    row2 = _join_row((bat_cell, tank_cell), gap)
     block_w = max(len(row1.plain), len(row2.plain))
     return [row1, row2], block_w
 
@@ -247,6 +335,10 @@ class KestrelApp(App[None]):
         height: auto;
         margin-top: 1;
     }
+    #events {
+        height: 3;
+        margin-top: 1;
+    }
     #spacer {
         height: 1fr;
     }
@@ -292,6 +384,7 @@ class KestrelApp(App[None]):
         yield Static(id="header")
         yield Static(id="map")
         yield Static(id="telemetry")
+        yield Static(id="events")
         yield Static(id="spacer")
         yield Static(id="keys")
 
@@ -343,14 +436,17 @@ class KestrelApp(App[None]):
 
         telemetry, telem_rows = _format_telemetry(hk, width)
 
-        # Chrome outside the map: padding(2) + header(2) + map margin(1) + telem margin(1) + keys(2)
-        map_cols, map_rows = map_size(width, max(12, self.size.height - (8 + telem_rows)))
+        # Chrome outside the map: padding(2) + header(2) + map margin(1) + telem margin(1)
+        # + events(4: margin + 3 fixed lines) + keys(2) = 12 + telem_rows
+        map_cols, map_rows = map_size(width, max(12, self.size.height - (12 + telem_rows)))
 
         self.query_one("#header", Static).update(
             _format_header(self.config.name, self.mode, self.warp, hk, map_cols)
         )
         telemetry, _ = _format_telemetry(hk, width, center_width=map_cols)
         self.query_one("#telemetry", Static).update(telemetry)
+        events_text, _ = _format_events(self.sim.events, map_cols)
+        self.query_one("#events", Static).update(events_text)
 
         # In LIVE the map only changes every few seconds, so skip the redraw when it is identical
         world_map = render_ground_track(

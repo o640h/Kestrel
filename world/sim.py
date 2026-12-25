@@ -1,11 +1,12 @@
 import math
 import tomllib
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from protocol.generated.packets import ActuatorCmd, Housekeeping, SensorTick
+from protocol.generated.packets import ActuatorCmd, Event, Housekeeping, SensorTick
 from world.constants import R_EARTH
 from world.frames import eci_to_geodetic
 from world.link import FswLink
@@ -86,6 +87,7 @@ class Simulation:
         self.tick: int = 0
         self.last_hk: Housekeeping | None = None
         self.last_cmd: ActuatorCmd | None = None
+        self.events: deque[Event] = deque(maxlen=64)
 
         a = R_EARTH + config.altitude_m
         self.period_s = orbital_period(a)
@@ -169,6 +171,7 @@ class Simulation:
         hk, cmd = self._fsw.step(self.sense(self.tick))
         self.last_hk = hk
         self.last_cmd = cmd
+        self.events.extend(self._fsw.last_events)
         return hk
 
     def step(self, steps: int = 1) -> None:
@@ -230,6 +233,7 @@ class Simulation:
                 hk, cmd = self._fsw.step(self.sense(self.tick))
                 self.last_hk = hk
                 self.last_cmd = cmd
+                self.events.extend(self._fsw.last_events)
 
     def telemetry(self) -> Telemetry:
         """Compute current telemetry snapshot (lat/lon/alt, eclipse, MET)."""

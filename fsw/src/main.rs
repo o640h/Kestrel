@@ -109,13 +109,16 @@ fn main() -> io::Result<()> {
             continue;
         };
 
-        let Some((hk, cmd)) = fsw.step(sensor) else {
+        let Some(out) = fsw.step(sensor) else {
             continue;
         };
 
-        // Send Housekeeping first, then ActuatorCmd last ("tick finished")
-        socket.send_to(&hk.encode(), src)?;
-        socket.send_to(&cmd.encode(), src)?;
+        // Send Housekeeping first, then any Events, then ActuatorCmd last ("tick finished")
+        socket.send_to(&out.hk.encode(), src)?;
+        for ev in out.events.as_slice() {
+            socket.send_to(&ev.encode(), src)?;
+        }
+        socket.send_to(&out.cmd.encode(), src)?;
     }
 
     Ok(())

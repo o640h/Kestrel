@@ -236,3 +236,53 @@ impl Housekeeping {
         })
     }
 }
+
+/// fsw -> ground (via world): onboard autonomous event (numeric ID + value, zero strings)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Event {
+    pub tick: u64,
+    pub utc_s: f64,
+    pub event_id: u16,
+    pub severity: u8,
+    pub value: f64,
+}
+
+impl Event {
+    pub const PACKET_ID: u8 = 4;
+    pub const PAYLOAD_SIZE: u16 = 27;
+    pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
+
+    #[must_use]
+    pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {
+        let mut buf = [0u8; Self::ENCODED_SIZE];
+        let mut off = 0;
+        write_bytes(&mut buf, &mut off, [PROTOCOL_VERSION, Self::PACKET_ID]);
+        write_bytes(&mut buf, &mut off, Self::PAYLOAD_SIZE.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.tick.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.utc_s.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.event_id.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.severity.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.value.to_be_bytes());
+        buf
+    }
+
+    #[must_use]
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() != Self::ENCODED_SIZE {
+            return None;
+        }
+        let mut off = 0;
+        let [ver, id] = read_bytes::<2>(data, &mut off);
+        let len = u16::from_be_bytes(read_bytes::<2>(data, &mut off));
+        if ver != PROTOCOL_VERSION || id != Self::PACKET_ID || len != Self::PAYLOAD_SIZE {
+            return None;
+        }
+        Some(Self {
+            tick: u64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            utc_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+            event_id: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
+            severity: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            value: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
+        })
+    }
+}

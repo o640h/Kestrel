@@ -1,31 +1,31 @@
-use std::f64::consts::TAU;
-
+use crate::events::{
+    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT,
+    EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
+    EVENT_TANK_HEATER_ON, EventLog, SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
+};
+use crate::limits::{LimitMonitor, RED_MASK, YELLOW_MASK};
+use crate::orbit::OrbitTracker;
 use crate::packets::{ActuatorCmd, Housekeeping, SensorTick};
+use crate::thermal::HeaterController;
 
-const MU_EARTH: f64 = 3.986_004_418e14;
-const R_EARTH: f64 = 6_378_137.0;
-const WGS84_F: f64 = 1.0 / 298.257_223_563;
-const WGS84_E2: f64 = WGS84_F * (2.0 - WGS84_F);
-
-/// Convert WGS84 geodetic (lat_deg, alt_m) to true geocentric radius from Earth's centre (m).
-fn geocentric_radius(lat_deg: f64, alt_m: f64) -> f64 {
-    let lat = lat_deg.to_radians();
-    let (sin_lat, cos_lat) = lat.sin_cos();
-    let n = R_EARTH / (1.0 - WGS84_E2 * sin_lat * sin_lat).sqrt();
-    let p = (n + alt_m) * cos_lat;
-    let z = (n * (1.0 - WGS84_E2) + alt_m) * sin_lat;
-    p.hypot(z)
+/// Everything fsw emits for one tick (fixed-size, Copy, zero heap allocation).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StepOutput {
+    pub hk: Housekeeping,
+    pub cmd: ActuatorCmd,
+    pub events: TickEvents,
 }
 
 /// Core onboard flight software state (no networking, zero heap allocation).
 pub struct FlightSoftware {
     epoch_s: f64,
-    orbit_num: u32,
     steps_executed: u64,
-    prev_sample: Option<(f64, f64)>, // (utc_s, lat_deg)
-    last_asc_node_s: Option<f64>,
-    measured_period_s: Option<f64>,
-    last_reply: Option<(u64, Housekeeping, ActuatorCmd)>,
+    orbit: OrbitTracker,
+    prev_in_eclipse: Option<bool>,
+    heaters: HeaterController,
+    limits: LimitMonitor,
+    event_log: EventLog,
+    last_reply: Option<(u64, StepOutput)>,
 }
 
 impl FlightSoftware {
@@ -33,11 +33,12 @@ impl FlightSoftware {
     pub fn new(epoch_s: f64, start_orbit: u32) -> Self {
         Self {
             epoch_s,
-            orbit_num: start_orbit.max(1),
             steps_executed: 0,
-            prev_sample: None,
-            last_asc_node_s: None,
-            measured_period_s: None,
+            orbit: OrbitTracker::new(start_orbit),
+            prev_in_eclipse: None,
+            heaters: HeaterController::new(),
+            limits: LimitMonitor::new(),
+            event_log: EventLog::new(),
             last_reply: None,
         }
     }
@@ -47,67 +48,102 @@ impl FlightSoftware {
         self.steps_executed
     }
 
+    #[must_use]
+    pub fn event_log_len(&self) -> usize {
+        self.event_log.len()
+    }
+
     /// Handle one SensorTick in lockstep.
     /// - Duplicate tick (== last): returns the saved reply without re-stepping.
     /// - Stale old tick (< last): returns None (ignored).
     /// - New tick (> last): steps once, saves the reply, and returns it.
-    pub fn step(&mut self, sensor: SensorTick) -> Option<(Housekeeping, ActuatorCmd)> {
-        if let Some((last_tick, hk, cmd)) = self.last_reply {
+    pub fn step(&mut self, sensor: SensorTick) -> Option<StepOutput> {
+        if let Some((last_tick, out)) = self.last_reply {
             if sensor.tick == last_tick {
-                return Some((hk, cmd));
+                return Some(out);
             }
             if sensor.tick < last_tick {
                 return None;
             }
         }
-
         self.steps_executed += 1;
 
-        // Detect northbound equator crossings to count orbits and measure the exact nodal period
-        if let Some((prev_utc, prev_lat)) = self.prev_sample
-            && prev_lat < 0.0
-            && sensor.lat_deg >= 0.0
+        let (orbit_num, period_s) = self
+            .orbit
+            .update(sensor.utc_s, sensor.lat_deg, sensor.alt_m);
+        let mut events = TickEvents::new(sensor.tick, sensor.utc_s);
+
+        // 1. Eclipse transitions
+        let eclipsed = sensor.sun_visible == 0;
+        if let Some(was) = self.prev_in_eclipse
+            && eclipsed != was
         {
-            self.orbit_num += 1;
-            let frac = -prev_lat / (sensor.lat_deg - prev_lat);
-            let crossing_s = prev_utc + frac * (sensor.utc_s - prev_utc);
-            if let Some(prev_crossing) = self.last_asc_node_s {
-                self.measured_period_s = Some(crossing_s - prev_crossing);
-            }
-            self.last_asc_node_s = Some(crossing_s);
+            let id = if eclipsed {
+                EVENT_ECLIPSE_ENTER
+            } else {
+                EVENT_ECLIPSE_EXIT
+            };
+            events.push(id, SEV_INFO, sensor.battery_soc);
         }
-        self.prev_sample = Some((sensor.utc_s, sensor.lat_deg));
+        self.prev_in_eclipse = Some(eclipsed);
 
-        let met_s = (sensor.utc_s - self.epoch_s).max(0.0);
-        let period_s = self.measured_period_s.unwrap_or_else(|| {
-            let r = geocentric_radius(sensor.lat_deg, sensor.alt_m);
-            TAU * (r.powi(3) / MU_EARTH).sqrt()
-        });
-        let orbit_num = self.orbit_num;
-        let in_eclipse = u8::from(sensor.sun_visible == 0);
+        // 2. Closed-loop hysteresis heaters
+        let (bat_chg, tank_chg) = self
+            .heaters
+            .update(sensor.battery_temp_c, sensor.tank_temp_c);
+        if bat_chg {
+            let id = if self.heaters.battery_on() {
+                EVENT_BAT_HEATER_ON
+            } else {
+                EVENT_BAT_HEATER_OFF
+            };
+            events.push(id, SEV_INFO, sensor.battery_temp_c);
+        }
+        if tank_chg {
+            let id = if self.heaters.tank_on() {
+                EVENT_TANK_HEATER_ON
+            } else {
+                EVENT_TANK_HEATER_OFF
+            };
+            events.push(id, SEV_INFO, sensor.tank_temp_c);
+        }
 
-        // Heaters and limit checks arrive later in Phase 2
-        let battery_heater_on = 0;
-        let tank_heater_on = 0;
-        let limit_flags = 0;
+        // 3. Green / yellow / red limit monitors
+        let (added, cleared) = self.limits.update(&sensor);
+        if (added & RED_MASK) != 0 {
+            events.push(EVENT_LIMIT_RED, SEV_RED, f64::from(added & RED_MASK));
+        }
+        if (added & YELLOW_MASK) != 0 {
+            events.push(
+                EVENT_LIMIT_YELLOW,
+                SEV_YELLOW,
+                f64::from(added & YELLOW_MASK),
+            );
+        }
+        if cleared != 0 {
+            events.push(EVENT_LIMIT_CLEARED, SEV_INFO, f64::from(cleared));
+        }
+        self.event_log.extend(events.as_slice());
 
+        // 4. Pack reply packets
+        let battery_heater_on = u8::from(self.heaters.battery_on());
+        let tank_heater_on = u8::from(self.heaters.tank_on());
         let cmd = ActuatorCmd {
             tick: sensor.tick,
             battery_heater_on,
             tank_heater_on,
         };
-
         let hk = Housekeeping {
             tick: sensor.tick,
             utc_s: sensor.utc_s,
-            met_s,
+            met_s: (sensor.utc_s - self.epoch_s).max(0.0),
             lat_deg: sensor.lat_deg,
             lon_deg: sensor.lon_deg,
             alt_m: sensor.alt_m,
             speed_m_s: sensor.speed_m_s,
             period_s,
             orbit_num,
-            in_eclipse,
+            in_eclipse: u8::from(eclipsed),
             array_power_w: sensor.array_power_w,
             battery_soc: sensor.battery_soc,
             load_power_w: sensor.load_power_w,
@@ -118,17 +154,20 @@ impl FlightSoftware {
             tank_temp_c: sensor.tank_temp_c,
             battery_heater_on,
             tank_heater_on,
-            limit_flags,
+            limit_flags: self.limits.flags(),
         };
 
-        self.last_reply = Some((sensor.tick, hk, cmd));
-        Some((hk, cmd))
+        let out = StepOutput { hk, cmd, events };
+        self.last_reply = Some((sensor.tick, out));
+        Some(out)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::{LIMIT_BAT_SOC_RED, LIMIT_BAT_TEMP_YELLOW, LIMIT_BUS_TEMP_RED};
+    use crate::orbit::{R_EARTH, WGS84_F};
 
     fn sample_sensor(tick: u64, sun_visible: u8, array_power_w: f64) -> SensorTick {
         SensorTick {
@@ -141,12 +180,12 @@ mod tests {
             sun_visible,
             array_power_w,
             battery_soc: 0.8,
-            load_power_w: 100.0,
+            load_power_w: 60.0,
             shunted_power_w: 0.0,
             bus_temp_c: 18.0,
             battery_temp_c: 10.0,
             panel_temp_c: 20.0,
-            tank_temp_c: 12.0,
+            tank_temp_c: 5.0,
         }
     }
 
@@ -160,10 +199,10 @@ mod tests {
 
         assert_eq!(first, retry);
         assert_eq!(fsw.steps_executed(), 1);
-        let (hk, cmd) = first.expect("tick 100 should produce a reply");
-        assert_eq!(hk.in_eclipse, 1);
-        assert_eq!(hk.met_s, 100.0);
-        assert_eq!(cmd.tick, 100);
+        let out = first.expect("tick 100 should produce a reply");
+        assert_eq!(out.hk.in_eclipse, 1);
+        assert_eq!(out.hk.met_s, 100.0);
+        assert_eq!(out.cmd.tick, 100);
     }
 
     #[test]
@@ -178,23 +217,22 @@ mod tests {
     #[test]
     fn sunlit_even_when_deck_power_is_zero_near_horizon() {
         let mut fsw = FlightSoftware::new(1_000.0, 1);
-        let (hk, _) = fsw
+        let out = fsw
             .step(sample_sensor(1, 1, 0.0))
             .expect("new tick should produce a reply");
-        assert_eq!(hk.in_eclipse, 0);
-        assert!((hk.period_s - 5707.6).abs() < 2.0);
+        assert_eq!(out.hk.in_eclipse, 0);
+        assert!((out.hk.period_s - 5707.6).abs() < 2.0);
     }
 
     #[test]
     fn polar_geodetic_altitude_does_not_inflate_period() {
-        // At 90 deg N on a 525 km circular orbit, geodetic altitude is ~546.4 km (21.4 km polar flattening)
         let mut s_pole = sample_sensor(1, 1, 200.0);
         s_pole.lat_deg = 90.0;
         s_pole.alt_m = 525_000.0 + R_EARTH * WGS84_F;
 
         let mut fsw = FlightSoftware::new(1_000.0, 1);
-        let (hk, _) = fsw.step(s_pole).expect("tick 1 should reply");
-        assert!((hk.period_s - 5707.6).abs() < 1.0);
+        let out = fsw.step(s_pole).expect("tick 1 should reply");
+        assert!((out.hk.period_s - 5707.6).abs() < 1.0);
     }
 
     #[test]
@@ -202,19 +240,18 @@ mod tests {
         let mut fsw = FlightSoftware::new(0.0, 1);
         let true_period = 5700.0;
 
-        // Simulate two northbound equator crossings separated by true_period
         for (tick, utc_s, lat_deg) in [
             (1, 9.0, -0.5),
-            (2, 11.0, 0.5), // crossing 1 at t = 10.0 s
+            (2, 11.0, 0.5),
             (3, 5709.0, -0.5),
-            (4, 5711.0, 0.5), // crossing 2 at t = 5710.0 s
+            (4, 5711.0, 0.5),
         ] {
             let mut s = sample_sensor(tick, 1, 200.0);
             s.utc_s = utc_s;
             s.lat_deg = lat_deg;
-            let (hk, _) = fsw.step(s).expect("tick should reply");
+            let out = fsw.step(s).expect("tick should reply");
             if tick == 4 {
-                assert!((hk.period_s - true_period).abs() < 1e-6);
+                assert!((out.hk.period_s - true_period).abs() < 1e-6);
             }
         }
     }
@@ -225,14 +262,13 @@ mod tests {
         let mut fsw = FlightSoftware::new(0.0, 5_520);
         let mut prev_orbit = 5_520;
 
-        // Vary altitude (which wobbles estimated period) and cross equator northbound twice
         let samples = [
             (1, day_365_s, -1.0, 524_000.0),
-            (2, day_365_s + 20.0, 1.0, 526_000.0), // crossing 1 -> 5521
+            (2, day_365_s + 20.0, 1.0, 526_000.0),
             (3, day_365_s + 1_500.0, 80.0, 545_000.0),
-            (4, day_365_s + 3_000.0, -1.0, 524_500.0), // southbound: no increment
+            (4, day_365_s + 3_000.0, -1.0, 524_500.0),
             (5, day_365_s + 5_710.0, -0.5, 525_500.0),
-            (6, day_365_s + 5_720.0, 0.5, 525_000.0), // crossing 2 -> 5522
+            (6, day_365_s + 5_720.0, 0.5, 525_000.0),
         ];
 
         for (tick, utc_s, lat_deg, alt_m) in samples {
@@ -240,10 +276,121 @@ mod tests {
             s.utc_s = utc_s;
             s.lat_deg = lat_deg;
             s.alt_m = alt_m;
-            let (hk, _) = fsw.step(s).expect("tick should reply");
-            assert!(hk.orbit_num == prev_orbit || hk.orbit_num == prev_orbit + 1);
-            prev_orbit = hk.orbit_num;
+            let out = fsw.step(s).expect("tick should reply");
+            assert!(out.hk.orbit_num == prev_orbit || out.hk.orbit_num == prev_orbit + 1);
+            prev_orbit = out.hk.orbit_num;
         }
         assert_eq!(prev_orbit, 5_522);
+    }
+
+    #[test]
+    fn battery_heater_hysteresis_turns_on_at_5_off_at_8_without_warning() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+
+        let temps_and_expected = [
+            (1, 6.5, 0),
+            (2, 4.9, 1), // normal heater on -> no yellow warning
+            (3, 6.5, 1),
+            (4, 7.9, 1),
+            (5, 8.0, 0),
+            (6, 6.0, 0),
+        ];
+
+        for (tick, temp_c, expected_on) in temps_and_expected {
+            let mut s = sample_sensor(tick, 1, 200.0);
+            s.battery_temp_c = temp_c;
+            let out = fsw.step(s).expect("tick should reply");
+            assert_eq!(out.cmd.battery_heater_on, expected_on);
+            assert_eq!(out.hk.battery_heater_on, expected_on);
+            assert_eq!(out.hk.limit_flags, 0);
+        }
+    }
+
+    #[test]
+    fn tank_heater_hysteresis_turns_on_at_minus_5_off_at_minus_2_without_warning() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+
+        for (tick, temp_c, expected_on) in [
+            (1, -3.0, 0),
+            (2, -5.1, 1),
+            (3, -3.5, 1),
+            (4, -2.0, 0),
+            (5, -4.0, 0),
+        ] {
+            let mut s = sample_sensor(tick, 1, 200.0);
+            s.tank_temp_c = temp_c;
+            let out = fsw.step(s).expect("tick should reply");
+            assert_eq!(out.cmd.tank_heater_on, expected_on);
+            assert_eq!(out.hk.limit_flags, 0);
+        }
+    }
+
+    #[test]
+    fn duplicate_tick_does_not_retrigger_heater_or_duplicate_events() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+        let mut cold = sample_sensor(10, 0, 0.0);
+        cold.battery_temp_c = 4.5;
+
+        let first = fsw.step(cold).expect("first tick 10");
+        let log_len_after_first = fsw.event_log_len();
+        assert_eq!(first.cmd.battery_heater_on, 1);
+        assert_eq!(first.events.len(), 1);
+
+        let retry = fsw.step(cold).expect("retry tick 10");
+        assert_eq!(first, retry);
+        assert_eq!(fsw.event_log_len(), log_len_after_first);
+    }
+
+    #[test]
+    fn limit_flags_do_not_flicker_near_boundary() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+
+        // Trip battery temp yellow (< 3.0 C)
+        let mut s1 = sample_sensor(1, 1, 200.0);
+        s1.battery_temp_c = 2.9;
+        let out1 = fsw.step(s1).expect("tick 1");
+        assert_ne!(out1.hk.limit_flags & LIMIT_BAT_TEMP_YELLOW, 0);
+
+        // Hover at 3.2 C (inside 0.5 C deadband): stays set, no clear event
+        let mut s2 = sample_sensor(2, 1, 200.0);
+        s2.battery_temp_c = 3.2;
+        let out2 = fsw.step(s2).expect("tick 2");
+        assert_ne!(out2.hk.limit_flags & LIMIT_BAT_TEMP_YELLOW, 0);
+        assert_eq!(out2.events.len(), 0);
+
+        // Clear once above 3.5 C
+        let mut s3 = sample_sensor(3, 1, 200.0);
+        s3.battery_temp_c = 3.6;
+        let out3 = fsw.step(s3).expect("tick 3");
+        assert_eq!(out3.hk.limit_flags & LIMIT_BAT_TEMP_YELLOW, 0);
+        assert_eq!(out3.events.as_slice()[0].event_id, EVENT_LIMIT_CLEARED);
+    }
+
+    #[test]
+    fn red_and_high_temperature_limits_trip_and_emit_alarms() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+        let mut hot = sample_sensor(1, 1, 200.0);
+        hot.battery_soc = 0.12; // red (< 0.15)
+        hot.bus_temp_c = 52.0; // too hot red (> 50 C)
+
+        let out = fsw.step(hot).expect("tick 1");
+        assert_ne!(out.hk.limit_flags & LIMIT_BAT_SOC_RED, 0);
+        assert_ne!(out.hk.limit_flags & LIMIT_BUS_TEMP_RED, 0);
+        assert!(
+            out.events
+                .as_slice()
+                .iter()
+                .any(|e| e.event_id == EVENT_LIMIT_RED)
+        );
+    }
+
+    #[test]
+    fn event_log_has_fixed_capacity_and_wraps_without_panicking() {
+        let mut fsw = FlightSoftware::new(0.0, 1);
+        for tick in 1..=200 {
+            let sun_visible = u8::from(tick % 2 == 0);
+            let _ = fsw.step(sample_sensor(tick, sun_visible, 100.0));
+        }
+        assert_eq!(fsw.event_log_len(), crate::events::EVENT_LOG_CAP);
     }
 }

@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Self
 
-from protocol.generated.packets import ActuatorCmd, Housekeeping, SensorTick, decode_any
+from protocol.generated.packets import ActuatorCmd, Event, Housekeeping, SensorTick, decode_any
 
 DEFAULT_FSW_BIN = Path("fsw/target/debug/kestrel-fsw")
 
@@ -53,13 +53,15 @@ class FswLink:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.connect(self._addr)  # accept packets only from our fsw peer
         self._sock.settimeout(timeout_s)
+        self.last_events: list[Event] = []
 
     def step(self, sensor: SensorTick) -> tuple[Housekeeping, ActuatorCmd]:
-        """Send SensorTick & wait for matching Housekeeping + ActuatorCmd (tick finished)."""
+        """Send SensorTick & wait for matching Housekeeping, Events, + ActuatorCmd."""
         payload = sensor.encode()
-        hk: Housekeeping | None = None
 
         for _ in range(self._max_retries):
+            hk: Housekeeping | None = None
+            events: list[Event] = []
             self._sock.send(payload)
             try:
                 while True:
@@ -70,9 +72,12 @@ class FswLink:
                         continue  # ignore stray or corrupt packets
                     if isinstance(pkt, Housekeeping) and pkt.tick == sensor.tick:
                         hk = pkt
+                    elif isinstance(pkt, Event) and pkt.tick == sensor.tick:
+                        events.append(pkt)
                     elif (
                         isinstance(pkt, ActuatorCmd) and pkt.tick == sensor.tick and hk is not None
                     ):
+                        self.last_events = events
                         return (hk, pkt)
             except TimeoutError, ConnectionRefusedError:
                 if self._proc.poll() is not None:

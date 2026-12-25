@@ -1,9 +1,22 @@
 import math
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from protocol.generated.packets import ActuatorCmd
+from world.constants import R_EARTH
+from world.power import nadir_deck_normal
 from world.sim import MissionConfig, Simulation
+from world.sun import is_in_eclipse, sun_direction_eci
+from world.thermal import (
+    EARTH_ALBEDO,
+    EARTH_IR_W_M2,
+    SOLAR_CONSTANT_W_M2,
+    earth_view_factor,
+    radiated_power_w,
+)
 
 SSO_MISSION = Path("missions/sso.toml")
 
@@ -104,3 +117,67 @@ def test_simulation_steps_thermal_with_heaters() -> None:
 
     assert warm.thermal.battery_c > cold.thermal.battery_c + 0.5
     assert warm.thermal.tank_c > cold.thermal.tank_c + 0.2
+
+
+def _stored_energy_j(sim: Simulation) -> float:
+    """Heat held by the four thermal nodes, plus the energy in the battery."""
+    cfg, temps = sim.thermal_config, sim.thermal
+    return (
+        cfg.bus_capacity_j_k * temps.bus_k
+        + cfg.battery_capacity_j_k * temps.battery_k
+        + cfg.panel_capacity_j_k * temps.panel_k
+        + cfg.tank_capacity_j_k * temps.tank_k
+        + sim.power.battery_energy_j
+    )
+
+
+def _radiated_w(sim: Simulation) -> float:
+    """Heat radiated to space by all four nodes."""
+    cfg, temps = sim.thermal_config, sim.thermal
+    return (
+        radiated_power_w(temps.bus_k, cfg.bus_eps_area_m2)
+        + radiated_power_w(temps.battery_k, cfg.battery_eps_area_m2)
+        + radiated_power_w(temps.panel_k, cfg.panel_eps_area_m2)
+        + radiated_power_w(temps.tank_k, cfg.tank_eps_area_m2)
+    )
+
+
+def _absorbed_w(sim: Simulation) -> float:
+    """Sunlight, albedo and Earth IR reaching the craft, worked out separately from step_thermal."""
+    cfg = sim.thermal_config
+    sun = sun_direction_eci(sim.utc)
+    view = earth_view_factor(math.hypot(*sim.state[:3]) - R_EARTH)
+    earth_ir = EARTH_IR_W_M2 * view
+    absorbed = earth_ir * (cfg.panel_back_ir_eps * cfg.panel_back_area_m2 + cfg.bus_ir_eps_area_m2)
+    if not is_in_eclipse(sim.state, sun):
+        cos_angle = max(0.0, math.sumprod(nadir_deck_normal(sim.state), sun))
+        sunlight = SOLAR_CONSTANT_W_M2 * cos_angle
+        absorbed += cfg.panel_absorptivity * cfg.panel_area_m2 * sunlight
+        absorbed += (
+            cfg.panel_albedo_factor * EARTH_ALBEDO * view * cfg.panel_back_area_m2 * sunlight
+        )
+    return absorbed
+
+
+def test_whole_craft_energy_balances_over_one_orbit() -> None:
+    """Heat absorbed - radiated == change in stored heat + battery energy, with nothing lost."""
+    sim = Simulation(MissionConfig.from_file(SSO_MISSION), mode="scenario")
+    # Nearly full, so the orbit covers charging, shunting and discharging
+    sim.power = replace(sim.power, battery_energy_j=0.99 * sim.power_config.battery_capacity_j)
+    sim.last_cmd = ActuatorCmd(tick=0, battery_heater_on=1, tank_heater_on=1)
+
+    start_j = _stored_energy_j(sim)
+    net_heat_j = 0.0
+    shunted_j = 0.0
+    discharged = False
+    for _ in range(int(sim.period_s)):
+        net_heat_j -= _radiated_w(sim)  # each step radiates at its starting temperatures
+        battery_before_j = sim.power.battery_energy_j
+        sim.step(1)
+        net_heat_j += _absorbed_w(sim)
+        shunted_j += sim.power.shunted_power_w
+        discharged = discharged or sim.power.battery_energy_j < battery_before_j
+
+    assert shunted_j > 0.0
+    assert discharged
+    assert net_heat_j == pytest.approx(_stored_energy_j(sim) - start_j, abs=1e-3)

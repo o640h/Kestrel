@@ -56,5 +56,21 @@ fields = [
     ["tank_temp_c", "f64"],
     ["battery_heater_on", "u8"],
     ["tank_heater_on", "u8"],
+    # limit_flags bitmask:
+    #   bit 0: bat_soc yellow (<0.30)    bit 1: bat_soc red (<0.15)
+    #   bit 2: bat_temp yellow (<3/>40)  bit 3: bat_temp red (<0/>45)
+    #   bit 4: bus_temp yellow (<0/>40)  bit 5: bus_temp red (<-10/>50)
+    #   bit 6: tank_temp yellow (<-7/>45) bit 7: tank_temp red (<-10/>50)
     ["limit_flags", "u32"],
+]
+
+[packets.Event]
+id = 4
+doc = "fsw -> ground (via world): onboard autonomous event (numeric ID + value, zero strings)"
+fields = [
+    ["tick", "u64"],
+    ["utc_s", "f64"],
+    ["event_id", "u16"],
+    ["severity", "u8"],
+    ["value", "f64"],
 ]

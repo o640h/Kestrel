@@ -4,8 +4,15 @@
 
 ### Added
 
+- Rust flight software autonomy (`fsw/src/thermal.rs`, `fsw/src/limits.rs`, `fsw/src/events.rs`, `fsw/src/bus.rs`): closed-loop hysteresis heater control (`5..8 °C` battery, `-5..-2 °C` tank), green/yellow/red limit monitors with deadband, fixed-size zero-heap event ring buffer, numeric `Event` packets over UDP, and live heater + event display in `ground/app.py`.
 - Lumped-node thermal model (`world/thermal.py`) with Stefan–Boltzmann single-node steady-state verification and a 4-node coupled bus network (`bus`, `battery`, `panels`, `tank`) using altitude-dependent Earth view factor, wired through `Simulation` → Rust `fsw` → `ground` console.
 - Reference spacecraft budget (`missions/spacecraft.toml`) grounded in published smallsat, NASA SOTA, AZUR, NIST, and Hall thruster figures.
+- Battery charge (95%) and discharge (96%) efficiencies, warm-panel derating (92.5%), and an array ageing factor (1.0 when new) in `world/power.py`, bringing the flat-flying orbit average to ~150 W.
+- Whole-craft energy balance test: over one orbit, heat absorbed minus heat radiated equals the change in stored heat and battery energy.
+
+### Fixed
+
+- Battery charge and discharge losses now warm the battery node instead of vanishing.
 
 ## 24/12/26
 
