@@ -12,6 +12,7 @@ dev = [
     "ruff",
     "skyfield",
     "numpy",
+    "pyright>=1.1.414",
 ]
 
 [tool.pytest.ini_options]
@@ -21,3 +22,8 @@ markers = ["integration: cross-process Python <-> Rust tests"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.pyright]
+include = ["world", "ground/*.py", "protocol", "tests"]
+venvPath = "."
+venv = ".venv"

@@ -51,11 +51,12 @@ check-web: web-deps
     cd ground/web && npm run --silent check
     cd ground/web && npm run --silent build
 
-# Lint & format check (Python)
+# Lint, format & type check (Python)
 check-py:
     uv run python protocol/generate.py --check
     uv run ruff check .
     uv run ruff format --check .
+    uv run pyright
 
 # Lint & format check (Rust)
 check-rs:
