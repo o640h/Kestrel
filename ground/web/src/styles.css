@@ -1,0 +1,1344 @@
+:root {
+  --bg: #141414;
+  --panel: #1e1e1e;
+  --raised: #2d2d2d;
+  --hairline: #282828;
+  --title: #9a9a9a;
+  --label: #c8c8c8;
+  --value: #ededed;
+  --unit: #858585;
+  --unknown: #6e6e6e;
+  --accent: #9cc4d2;
+  --line: #b4d0da;
+  --axis: #7c7c7c;
+  --track: #333333;
+  --eclipse: #5a5a5a;
+  --dot: #ececec;
+  --flow: #7fa9b5;
+  --good: #a8c78e;
+  --refused: #e58c9b;
+  --yellow: #e0b25c;
+  --red: #ef6f6c;
+
+  --left: 352px;
+  --right: 512px;
+  --charts: 420px;
+  --gap: 6px; /* panels reach 2px into it from each side */
+  --pad-top: 12px;
+  --pad-bottom: 13px;
+  --head-gap: 9px;
+  --chart-height: 166px;
+  --passes-height: 224px;
+  --plan-height: 330px;
+  --column-gap: 32px;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (min-width: 2200px) {
+  :root {
+    --passes-height: 300px;
+    --plan-height: 516px;
+    --column-gap: 48px;
+  }
+}
+/* 1440 x 900, which is a 2880 x 1800 laptop at 2x */
+@media (max-width: 1700px) {
+  :root {
+    --left: 288px;
+    --right: 400px;
+  }
+}
+@media (max-height: 1100px) {
+  :root {
+    --pad-top: 9px;
+    --pad-bottom: 9px;
+    --head-gap: 5px;
+    --chart-height: 128px;
+    --passes-height: 150px;
+    --plan-height: 170px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--label);
+  font:
+    400 11.5px/16px "JetBrains Mono",
+    ui-monospace,
+    monospace;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 1px solid #6a6a6a;
+  outline-offset: 1px;
+}
+::selection {
+  background: #3d4d53;
+}
+
+/* -- Frame ---------------------------------------------------------------- */
+
+.app {
+  height: 100%;
+  min-width: 1280px;
+  min-height: 760px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* The same three columns as the panels below, so everything in it lines up with them */
+.topbar {
+  flex: none;
+  height: 46px;
+  margin-bottom: calc(var(--gap) - 2px);
+  padding: 0 8px;
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: var(--left) minmax(0, 1fr) var(--right);
+  gap: var(--gap);
+  align-items: center;
+  color: var(--title);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.topbar nav {
+  justify-self: center;
+}
+.mode {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: 5px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: var(--label);
+  transition: background 0.2s;
+}
+.mode:hover:enabled,
+.mode:has(+ :popover-open) {
+  background: #262626;
+}
+.mode-dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  translate: 0 -0.5px; /* centred on the letters, not the line */
+  border-radius: 50%;
+  background: var(--unit);
+}
+.mode.live .mode-dot {
+  background: var(--good);
+}
+.mode.live .mode-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  animation: beacon 2.8s ease-out infinite;
+}
+.mode.scenario .mode-dot {
+  background: var(--accent);
+}
+.mode.waiting .mode-dot {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.mode.down {
+  color: var(--refused);
+}
+.mode.down .mode-dot {
+  background: var(--refused);
+}
+.mode svg {
+  fill: none;
+  stroke: var(--unit);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: rotate 0.3s var(--ease);
+}
+.mode:disabled svg {
+  display: none;
+}
+.mode:has(+ :popover-open) svg {
+  rotate: 180deg;
+}
+@keyframes beacon {
+  from {
+    opacity: 0.55;
+  }
+  60%,
+  to {
+    opacity: 0;
+    scale: 2.8;
+  }
+}
+.menu {
+  inset: 46px auto auto 13px;
+  width: 224px;
+  margin: 0;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: #222222;
+  box-shadow:
+    0 0 0 1px #333333,
+    0 12px 32px rgb(0 0 0 / 0.4);
+  color: var(--title);
+  opacity: 0;
+  translate: 0 -4px;
+  transition:
+    opacity 0.15s,
+    translate 0.25s var(--ease),
+    display 0.25s allow-discrete,
+    overlay 0.25s allow-discrete;
+}
+.menu:popover-open {
+  opacity: 1;
+  translate: 0 0;
+}
+@starting-style {
+  .menu:popover-open {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+.speed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 14px 4px 2px;
+  transition: opacity 0.3s;
+}
+.speed.off {
+  opacity: 0.35;
+}
+.speed output {
+  color: var(--value);
+}
+.speed input {
+  grid-column: 1 / -1;
+  appearance: none;
+  height: 18px;
+  margin: 6px 0 2px;
+  cursor: pointer;
+  /* Filled up to the middle of the handle */
+  background: linear-gradient(
+      to right,
+      var(--unit) calc(6px + var(--at) * (100% - 12px)),
+      var(--track) 0
+    )
+    center / 100% 2px no-repeat;
+}
+.speed input:disabled {
+  cursor: default;
+}
+.speed input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px #222222;
+}
+.speed input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--dot);
+  box-shadow: 0 0 0 3px #222222;
+}
+/* Each label is centred under its stop */
+.stops {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  color: var(--unknown);
+  font-size: 10px;
+}
+.stops span {
+  width: 12px;
+  display: flex;
+  justify-content: center;
+}
+.topbar-right {
+  padding: 0 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 28px;
+}
+.readout {
+  display: flex;
+  gap: 10px;
+  color: var(--value);
+  transition: color 0.6s;
+}
+.contact,
+.contact .note {
+  color: var(--accent);
+}
+.readout.stopped {
+  color: var(--unknown);
+}
+
+/* Plain words, with a soft highlight that slides to the current one */
+.segmented {
+  position: relative;
+  display: flex;
+  gap: 2px;
+}
+.segmented button {
+  position: relative;
+  height: 24px;
+  padding: 0 16px;
+  border-radius: 5px;
+  color: var(--unit);
+  transition: color 0.25s;
+}
+.segmented button:hover:enabled {
+  color: var(--label);
+}
+/* The page buttons are roomier than the switch in the menu */
+.tabs button {
+  height: 28px;
+  padding: 0 19px;
+}
+.segmented button[aria-pressed="true"] {
+  color: var(--value);
+}
+/* In the menu it reads as a switch, so it gets a track, lighter than the menu */
+.segmented.fill {
+  gap: 0;
+  padding: 2px;
+  border-radius: 7px;
+  background: #2a2a2a;
+}
+.segmented.fill .pill {
+  inset: 2px auto 2px 0;
+  border-radius: 5px;
+  background: #3b3b3b;
+}
+.segmented.fill button {
+  flex: 1;
+  padding: 0;
+}
+.pill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 6px;
+  background: #292929;
+  transition:
+    translate 0.35s var(--ease),
+    width 0.35s var(--ease);
+}
+
+.banner {
+  flex: none;
+  padding: 4px 22px 10px;
+  color: var(--red);
+  animation: rise 0.4s var(--ease) backwards;
+}
+.banner span {
+  display: block;
+  max-height: 48px;
+  overflow: auto;
+  color: var(--unit);
+}
+.grid {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  display: grid;
+  grid-template-columns: var(--left) minmax(0, 1fr);
+  gap: var(--gap);
+}
+.view {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--right);
+  gap: var(--gap);
+}
+.rail,
+.centre {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.with-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--charts);
+}
+
+/* Panels sit --gap apart with a 2 px skirt, and run on to whichever screen edge they touch */
+.panel {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--pad-top) 13px var(--pad-bottom);
+  background: var(--panel);
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--panel);
+  overflow: hidden;
+}
+.base,
+.middle > .panel:last-child {
+  border-radius: 3px 3px 0 0;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 6px 0 2px var(--panel);
+}
+.left > .panel {
+  padding-bottom: 9px;
+  border-radius: 0 3px 3px 0;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    -6px 0 0 2px var(--panel);
+}
+.right > .panel {
+  border-radius: 3px 0 0 3px;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    6px 0 0 2px var(--panel);
+}
+.left > .panel:last-child {
+  flex: 1 1 auto;
+  border-radius: 0 3px 0 0;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    -6px 0 0 2px var(--panel),
+    0 6px 0 2px var(--panel),
+    -6px 6px 0 2px var(--panel);
+}
+.right > .panel:last-child {
+  border-radius: 3px 0 0 0;
+  box-shadow:
+    0 0 0 2px var(--panel),
+    6px 0 0 2px var(--panel),
+    0 6px 0 2px var(--panel),
+    6px 6px 0 2px var(--panel);
+}
+.base {
+  flex: 1 1 0;
+}
+.panel-head {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--head-gap);
+}
+h2 {
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--title);
+}
+
+/* -- Values --------------------------------------------------------------- */
+
+.note,
+.unit {
+  color: var(--unit);
+}
+.label {
+  color: var(--label);
+}
+.value {
+  color: var(--value);
+  transition:
+    color 0.4s,
+    opacity 0.6s;
+}
+.value.accent {
+  color: var(--accent);
+}
+.unknown,
+.empty {
+  color: var(--unknown);
+}
+.good {
+  color: var(--good);
+}
+.refused {
+  color: var(--refused);
+}
+.waiting {
+  color: var(--accent);
+}
+
+/* Out of contact, everything that came from telemetry dims, except a limit alarm */
+.chart-line,
+.chart-dot,
+.track-dot,
+.flow-leg,
+.flow-node,
+.flow-text {
+  transition:
+    opacity 0.6s,
+    stroke 0.4s,
+    fill 0.4s;
+}
+.stale .left .value,
+.stale .chart .value,
+.stale .limits .value,
+.stale .flow-text.on .flow-value,
+.stale .chart-line,
+.stale .flow-leg.on {
+  opacity: 0.6;
+}
+.stale .left .predicted .value {
+  opacity: 1;
+}
+.stale .chart-dot,
+.stale .flow-node.on {
+  fill: #8e8e8e;
+}
+/* Dimmed by colour, not opacity, or the track would show through the dot */
+.stale .track.accent .track-dot {
+  fill: color-mix(in srgb, currentColor 60%, var(--panel));
+}
+.stale .track.accent .track-normal {
+  opacity: 0.7;
+}
+.value.yellow,
+.stale .left .value.yellow,
+.stale .limits .value.yellow {
+  color: var(--yellow);
+  opacity: 1;
+}
+.value.red,
+.stale .left .value.red,
+.stale .limits .value.red {
+  color: var(--red);
+  opacity: 1;
+}
+.unmodelled .label {
+  color: var(--unit);
+}
+
+.row {
+  height: var(--row, 26.9px);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  white-space: nowrap;
+}
+.vector {
+  display: grid;
+  grid-template-columns: 70px 1fr 1fr 1fr;
+  text-align: right;
+}
+.vector .label {
+  text-align: left;
+}
+.range-row {
+  padding: 2px 0 5px;
+}
+.range-row .row {
+  height: calc(var(--row, 26.9px) - 3px);
+}
+.track {
+  display: block;
+  width: 100%;
+  height: 10px;
+  overflow: visible;
+}
+.track line {
+  stroke: var(--track);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.track.accent {
+  color: var(--accent);
+}
+.track.yellow {
+  color: var(--yellow);
+}
+.track.red {
+  color: var(--red);
+}
+.track line.track-normal {
+  stroke: color-mix(in srgb, currentColor 48%, var(--panel));
+  transition:
+    stroke 0.4s,
+    opacity 0.6s;
+}
+.track-halo,
+.track-dot {
+  fill: var(--panel);
+  transition:
+    cx 0.5s var(--ease),
+    fill 0.6s;
+}
+.track-dot {
+  fill: currentColor;
+}
+@media (max-height: 1100px) {
+  .range-row {
+    padding: 0 0 2px;
+  }
+}
+
+/* -- Charts --------------------------------------------------------------- */
+
+.chart-panel {
+  height: var(--chart-height);
+  padding-bottom: 11px;
+}
+.middle > .chart-panel {
+  flex: 1 1 0;
+  height: auto;
+}
+.chart {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chart-head {
+  flex: none;
+  height: 26px;
+  display: flex;
+  justify-content: space-between;
+}
+.chart-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.chart-plot svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.chart-plot text {
+  fill: var(--axis);
+  font-size: 10px;
+}
+.chart path {
+  fill: none;
+}
+.chart-line {
+  stroke: var(--line);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  animation: wipe 0.9s var(--ease) backwards;
+}
+.chart-track {
+  stroke: var(--track);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.chart-eclipse {
+  stroke: var(--eclipse);
+  stroke-width: 2;
+}
+.chart-cursor {
+  stroke: #707070;
+}
+.chart-halo {
+  fill: var(--panel);
+  animation: fade 0.3s 0.55s backwards;
+}
+.chart-dot {
+  fill: var(--dot);
+  animation: fade 0.3s 0.55s backwards;
+}
+
+.systems {
+  padding: 0 16px 10px;
+}
+.systems > header {
+  flex: none;
+  height: 40px;
+  padding-top: 12px;
+  display: flex;
+  justify-content: space-between;
+}
+.systems > header h2 {
+  color: var(--value);
+}
+.chart-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(0, 1fr)) 14px;
+  column-gap: var(--column-gap);
+}
+.chart-grid .chart {
+  padding: 14px 0 15px;
+  border-top: 1px solid var(--hairline);
+}
+@media (max-height: 1100px) {
+  .chart-head {
+    height: 20px;
+  }
+  .chart-grid .chart {
+    padding: 9px 0;
+  }
+}
+.hour-axis {
+  position: relative;
+  margin-right: 40px;
+  color: var(--unit);
+  font-size: 10.5px;
+  line-height: 14px;
+}
+.hour-axis span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+/* -- Globe and spacecraft drawings ---------------------------------------- */
+
+.globe {
+  position: relative;
+  padding: 0;
+}
+.globe-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  cursor: grab;
+  touch-action: none;
+}
+.globe-view {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.shown .globe-view {
+  opacity: 1;
+  transition: opacity 1.4s ease-in-out;
+}
+/* The Earth's outline, with a faint light going round it, until there is something real to show.
+   Same radius as Globe.draw. Only opacity and rotation move, so it stays smooth while loading. */
+.globe-skeleton {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: calc(2 * min(38.5cqw, 10cqw + 296px, 42cqh));
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #272727;
+  transition: opacity 0.4s 0.1s;
+}
+.globe-skeleton::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(transparent 55%, rgb(104 146 160 / 0.55));
+  mask: radial-gradient(closest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+  animation: turn 2.4s linear infinite;
+}
+.shown .globe-skeleton {
+  opacity: 0;
+  transition: opacity 0.9s 0.5s;
+}
+.shown .globe-skeleton::before {
+  animation-play-state: paused;
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+.globe-stage:active {
+  cursor: grabbing;
+}
+.globe-stage canvas {
+  position: absolute;
+}
+.globe > .empty,
+.model-stage > .empty {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+}
+.button {
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--value);
+  transition:
+    background 0.2s,
+    scale 0.2s var(--ease),
+    opacity 0.3s,
+    translate 0.4s var(--ease);
+}
+.button:hover:enabled {
+  background: #383838;
+}
+.button:active:enabled {
+  scale: 0.96;
+}
+.button:disabled {
+  color: var(--unknown);
+}
+.follow {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+}
+.follow.hidden {
+  opacity: 0;
+  translate: 0 8px;
+  pointer-events: none;
+}
+.model-stage {
+  position: relative;
+  padding: 0;
+}
+.model {
+  flex: 1;
+  min-height: 0;
+}
+.model svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.model path {
+  vector-effect: non-scaling-stroke;
+}
+.axes {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  color: var(--unit);
+}
+
+/* -- Tables --------------------------------------------------------------- */
+
+.passes {
+  height: var(--passes-height);
+}
+.pass-table {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+}
+.pass-row {
+  display: grid;
+  grid-template-columns: 1fr 64px 80px 56px;
+  align-items: center;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--title);
+}
+.pass-row > :first-child {
+  text-align: left;
+}
+.pass-row.head {
+  color: var(--unit);
+}
+.pass-row .live {
+  color: var(--value);
+}
+.pass-row .label {
+  transition: color 0.6s;
+}
+.pass-row.active .label {
+  color: var(--accent);
+}
+.event {
+  height: 22px;
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--title);
+  transition: color 0.6s;
+}
+.event:nth-child(-n + 3) {
+  color: var(--label);
+}
+.event.yellow {
+  color: var(--yellow);
+}
+.event.red {
+  color: var(--red);
+}
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table th,
+.table td {
+  height: 24px;
+  padding: 0;
+  text-align: right;
+  font-weight: 400;
+  color: var(--unit);
+}
+.table tr > :first-child {
+  text-align: left;
+}
+.table td.unknown {
+  color: var(--unknown);
+}
+.limits tbody th {
+  color: var(--title);
+}
+.limits thead th {
+  width: 14%;
+}
+.limits thead th:first-child {
+  width: 28%;
+}
+.limits thead th:nth-child(4) {
+  width: 16%;
+}
+.limits td.value {
+  color: var(--value);
+}
+.limits td.value.yellow {
+  color: var(--yellow);
+}
+.limits td.value.red {
+  color: var(--red);
+}
+.left-aligned th,
+.left-aligned td {
+  height: 26px;
+  text-align: left;
+}
+.left-aligned td {
+  color: var(--label);
+}
+.left-aligned td.label {
+  color: var(--unit);
+}
+.mode-row {
+  height: 28px;
+  display: grid;
+  grid-template-columns: 110px 1fr 70px;
+  align-items: center;
+}
+.mode-row > :last-child {
+  text-align: right;
+}
+.axis-row {
+  height: 23px;
+  display: grid;
+  grid-template-columns: 1fr repeat(3, 92px);
+  align-items: center;
+  text-align: right;
+}
+.axis-row > :first-child {
+  text-align: left;
+}
+@media (max-width: 1700px) {
+  .plan-tables .table {
+    table-layout: auto;
+    white-space: nowrap;
+  }
+  .plan-tables :is(th, td) {
+    padding-right: 8px;
+  }
+  .axis-row {
+    grid-template-columns: 1fr repeat(3, 72px);
+  }
+}
+@media (max-height: 1100px) {
+  .mode-row {
+    height: 24px;
+  }
+  .left-aligned th,
+  .left-aligned td {
+    height: 22px;
+  }
+}
+
+/* A row under the pointer lights up, bleeding a little past its text */
+.row,
+.pass-row:not(.head),
+.event,
+.mode-row,
+.axis-row:not(.note) {
+  border-radius: 4px;
+  transition:
+    background 0.25s,
+    box-shadow 0.25s,
+    color 0.6s;
+}
+.row:hover,
+.pass-row:not(.head):hover,
+.event:hover,
+.mode-row:hover,
+.axis-row:not(.note):hover {
+  background: #262626;
+  box-shadow:
+    0 0 0 0 transparent,
+    -6px 0 0 #262626,
+    6px 0 0 #262626;
+  transition-duration: 0.05s, 0.05s, 0.6s;
+}
+
+/* -- Power flow ----------------------------------------------------------- */
+
+.flow svg {
+  display: block;
+}
+.flow-leg {
+  fill: none;
+  stroke: #3a3a3a;
+  stroke-width: 1.4;
+}
+.flow-leg.on {
+  stroke: var(--flow);
+}
+.flow-pulse {
+  fill: none;
+  stroke: #d5ebf2;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.05 1;
+  opacity: 0.75;
+  animation: flow 2.6s linear infinite;
+}
+.flow-pulse.reversed {
+  animation-direction: reverse;
+}
+.stale .flow-pulse {
+  display: none;
+}
+.flow-node {
+  fill: #3a3a3a;
+}
+.flow-node.on {
+  fill: var(--flow);
+}
+.flow-text {
+  fill: var(--unit);
+  font-size: 11.5px;
+}
+.flow-text.on {
+  fill: var(--title);
+}
+.flow-text.on .flow-value {
+  fill: var(--value);
+}
+
+/* -- Commands ------------------------------------------------------------- */
+
+.plan {
+  padding: 14px 16px 0;
+}
+.plan > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+  color: var(--title);
+}
+.plan h2 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--value);
+}
+.plan-actions {
+  display: flex;
+  gap: 8px;
+}
+.plan-plot {
+  height: var(--plan-height);
+}
+.plan-plot svg {
+  display: block;
+}
+.plan-plot path {
+  stroke: var(--hairline);
+}
+.plan-tables {
+  flex: none;
+  display: flex;
+  gap: var(--gap);
+}
+.plan-tables > .panel {
+  flex: 1;
+}
+.plan-tables > .panel:first-child {
+  flex: 1.62;
+}
+@media (max-width: 2199px) and (min-height: 1101px) {
+  .plan-tables {
+    flex-direction: column;
+  }
+  .plan-tables > .panel,
+  .plan-tables > .panel:first-child {
+    flex: none;
+  }
+}
+.history-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.left-aligned td.value {
+  color: var(--value);
+}
+.left-aligned td.refused {
+  color: #e09a94;
+}
+.left-aligned td.waiting {
+  color: var(--accent);
+}
+.left-aligned tbody tr {
+  transition: background 0.25s;
+}
+.left-aligned tbody tr:hover {
+  background: #262626;
+}
+
+/* -- Console -------------------------------------------------------------- */
+
+.console {
+  flex: 1 1 0;
+  padding: 0;
+  cursor: text;
+}
+.console .panel-head {
+  margin: 0;
+  padding: 12px 14px 7px;
+}
+/* Reversed column keeps the newest line in view without any scripting */
+.console-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column-reverse;
+}
+.console-lines {
+  flex: 1 0 auto;
+  padding: 0 14px 14px;
+  line-height: 20px;
+}
+.entry {
+  margin-bottom: 6px;
+}
+.line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 76px 14px 1fr;
+}
+.line > * {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.line > svg {
+  display: block;
+}
+.cmd {
+  color: #8fb0ea;
+}
+.key {
+  color: var(--title);
+}
+.number {
+  color: #bba8e8;
+}
+.word {
+  color: var(--good);
+}
+.typed span {
+  padding: 1px 0;
+}
+.cursor {
+  box-shadow: inset 0 0 0 1px #7a7a7a;
+}
+.cursor.on {
+  color: #252525;
+  background: #d0d0d0;
+  box-shadow: none;
+  animation: blink 1.1s 0.6s infinite;
+}
+.prompt input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.download {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.download-bar {
+  flex: none;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+.download-bar::before {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: #8fb0ea;
+  animation: slide 1.1s ease-in-out infinite alternate;
+}
+
+/* -- Motion --------------------------------------------------------------- */
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes drop {
+  from {
+    translate: 0 -100%;
+  }
+}
+@keyframes wipe {
+  from {
+    clip-path: inset(-4px 100% -4px 0);
+  }
+  to {
+    clip-path: inset(-4px -4px -4px 0);
+  }
+}
+@keyframes flow {
+  from {
+    stroke-dashoffset: 0.05;
+  }
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes slide {
+  to {
+    translate: 150% 0;
+  }
+}
+@keyframes blink {
+  50% {
+    color: inherit;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px #7a7a7a;
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* A view's panels arrive one after another; on first load the top bar leads and they take longer */
+.panel {
+  --step: 25ms;
+  animation: rise 0.35s calc(var(--i, 0) * var(--step)) var(--ease) backwards;
+}
+.opening .panel {
+  --step: 60ms;
+  animation-duration: 0.7s;
+  animation-delay: calc(150ms + var(--i, 0) * var(--step));
+}
+.opening .topbar {
+  animation: drop 0.6s var(--ease) backwards;
+}
+.panel:nth-child(2) {
+  --i: 1;
+}
+.panel:nth-child(3) {
+  --i: 2;
+}
+.panel:nth-child(4) {
+  --i: 3;
+}
+.panel:nth-child(5) {
+  --i: 4;
+}
+.panel:nth-child(6) {
+  --i: 5;
+}
+.panel:nth-child(7) {
+  --i: 6;
+}
+.event,
+.entry,
+.pass-row,
+.left-aligned tbody tr {
+  animation: rise 0.4s var(--ease) backwards;
+}
+.arrive {
+  animation: fade 0.5s backwards;
+}
+.pulse {
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
