@@ -9,6 +9,7 @@ import {
 import { clock } from "../format";
 import type { ConsoleRow, ConsoleState, Snapshot } from "../types";
 import type { Send } from "../useGround";
+import { ScrollArea } from "./ScrollArea";
 
 const HELP = ["PING", "TIME_SYNC", "DUMP_STORED [since, unix seconds]", "HELP, CLEAR"];
 
@@ -24,6 +25,7 @@ interface Props {
 
 export function Console({ snapshot, send }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const view = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -66,6 +68,7 @@ export function Console({ snapshot, send }: Props) {
     memory.typed.push(line);
     if (memory.typed.length > MAX_RECALL) memory.typed.shift();
     put("");
+    view.current?.scrollTo({ top: 0 }); // back to the newest line, to see the reply
     setRecall(0);
     setNotice(null);
     if (cmd === "CLEAR") return clear();
@@ -103,7 +106,7 @@ export function Console({ snapshot, send }: Props) {
       <header className="panel-head">
         <h2>Console</h2>
       </header>
-      <div className="console-scroll">
+      <ScrollArea className="console-scroll" view={view}>
         <div className="console-lines" role="log">
           {visible.map((row) => (
             <Entry key={row.id} row={row} />
@@ -151,7 +154,7 @@ export function Console({ snapshot, send }: Props) {
             />
           </div>
         </div>
-      </div>
+      </ScrollArea>
     </section>
   );
 }

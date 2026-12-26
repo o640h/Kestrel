@@ -116,8 +116,14 @@ The reason it's up there.
 - Planner: intent commands, plans and reasoned refusals that state their Δv and propellant cost.
 - Blue carbon sites, tides, clouds, imaging constraints.
 - A toy habitat-map product. Modes.
+- Downlink at real speeds, using the rates in `missions/spacecraft.toml`:
+  - **data budget:** each pass carries its rate × time in contact. At 140 Mbps, a 5-minute X-band pass brings down ~5 GB, about 3 minutes of imaging.
+  - **image storage:** fills as Kestrel images and empties as data is received on the ground.
+  - **download queue:** ordered by priority, and carries on over several passes when one is not enough.
+  - **on screen:** a progress bar for each image, with its size, speed and time left, plus how full storage is.
+  - **optional:** a rate that changes with distance and elevation.
 - New events: mode changed, plan accepted, refused, step started and completed, image taken or skipped, each with its reason code.
-- [ ] **Done when:** an `OBSERVE` request becomes a feasible plan with its cost, executes, and the image arrives in a pass dump.
+- [ ] **Done when:** an `OBSERVE` request becomes a feasible plan with its cost, executes, and the image arrives over one or more passes, at the speed the link allows.
 
 ### Phase 7: Attitude
 

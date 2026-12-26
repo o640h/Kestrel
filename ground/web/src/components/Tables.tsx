@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { clock, duration, num } from "../format";
 import type { LimitKey, Snapshot } from "../types";
 import { Panel } from "./Panel";
+import { ScrollArea } from "./ScrollArea";
 
 type Props = { snapshot: Snapshot | null };
 
@@ -38,19 +40,24 @@ export function Passes({ snapshot, rows }: Props & { rows: number }) {
 }
 
 export function Events({ snapshot, rows }: Props & { rows: number }) {
-  const events = [...(snapshot?.events ?? [])].reverse().slice(0, rows);
+  const events = [...(snapshot?.events ?? [])].reverse();
+  const view = useRef<HTMLDivElement>(null);
   return (
     <Panel title="Events">
       <div className="event-list" style={{ height: rows * 22 }}>
-        {events.map((e) => (
-          <div
-            className={`event ${e.severity}`}
-            key={`${e.tick}-${e.event_id}-${e.limit}-${e.utc_s}`}
-          >
-            <span className="note">{clock(e.utc_s)}</span>
-            <span>{e.message}</span>
+        <ScrollArea className="event-scroll" view={view}>
+          <div>
+            {events.map((e) => (
+              <div
+                className={`event ${e.severity}`}
+                key={`${e.tick}-${e.event_id}-${e.limit}-${e.utc_s}`}
+              >
+                <span className="note">{clock(e.utc_s)}</span>
+                <span>{e.message}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        </ScrollArea>
       </div>
     </Panel>
   );

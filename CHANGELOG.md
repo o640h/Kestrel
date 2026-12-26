@@ -11,6 +11,7 @@
 - Power flow in watts for every load: the server shares the measured total between avionics, X-band transmitter and heaters, and shows shunted power alongside.
 - Orbit, state vector and sunlight stay current between passes: the ground coasts the last downlinked state forward, and the next pass corrects it.
 - Blue for battery charge, temperatures and the charts, with each slider matching its number; yellow and red take over both when a limit is crossed.
+- Events and the console scroll back through everything held, with a hairline scrollbar that fades out at the newest line.
 - A quiet outline of the globe while telemetry loads or a new session starts, which fades into the first real scene.
 - Motion in the web console: staggered load-in, sliding tab highlight, view transitions, a pulse along live power paths and row hover, all off when the system asks for reduced motion.
 - `GroundLink.start_dump()`, `dumping`, `dump_records` and an `acks` queue, so typed `DUMP_STORED` commands page through the whole recorder and no acknowledgement is lost when several arrive together.

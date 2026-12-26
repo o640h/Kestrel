@@ -1151,12 +1151,48 @@ h2 {
   margin: 0;
   padding: 12px 14px 7px;
 }
-/* Reversed column keeps the newest line in view without any scripting */
-.console-scroll {
+/* Lists with a hairline thumb instead of the browser's scrollbar */
+.scroll-area {
+  position: relative;
   flex: 1;
   min-height: 0;
+  height: 100%;
+}
+.scroll-view {
+  position: absolute;
+  inset: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
+}
+.scroll-thumb {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: #5a5a5a;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+.scroll-thumb.away {
+  opacity: 0.55;
+}
+.scroll-thumb.moving {
+  opacity: 1;
+  transition-duration: 0.12s;
+}
+/* Room at the sides for a row's hover highlight */
+.event-scroll {
+  inset: 0 -6px;
+  padding: 0 6px;
+}
+.event-list .scroll-thumb {
+  right: -9px;
+}
+/* Reversed column keeps the newest line in view without any scripting */
+.console-scroll {
   display: flex;
   flex-direction: column-reverse;
 }
