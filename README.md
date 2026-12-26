@@ -3,7 +3,7 @@
 A simulated smallsat in a 525 km sun-synchronous orbit that maps coastal blue-carbon habitats. It
 runs itself between ground contacts and moves its own orbit to catch the passes it's asked for.
 
-![Kestrel web console during a pass over Punta Arenas](docs/assets/kestrel-dashboard.png)
+![Kestrel web console during a night pass over Europe, in contact with Svalbard](docs/assets/kestrel-dashboard.png)
 
 - **World:** orbital mechanics (two-body + J2), Sun/eclipse, power, and 4-node thermal in Python
 - **Flight Software:** Rust autonomy and housekeeping running in lockstep over UDP

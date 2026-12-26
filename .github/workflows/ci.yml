@@ -86,7 +86,7 @@ jobs:
         run: just test-integration
 
   web:
-    name: Web console
+    name: Web
     runs-on: ubuntu-latest
     steps:
       - name: checkout
