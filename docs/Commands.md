@@ -4,7 +4,7 @@
 
 ```bash
 uv sync --locked   # verify uv.lock matches pyproject.toml
-just check         # protocol check + ruff + rustfmt + clippy
+just check         # protocol check + ruff + pyright + rustfmt + clippy + web type-check and build
 just test          # run Python (pytest) and Rust (cargo test) suites
 ```
 
@@ -14,6 +14,8 @@ just test          # run Python (pytest) and Rust (cargo test) suites
 just test-py       # Python tests only
 just test-rs       # Rust tests only
 just build-fsw     # build fsw (debug; or: just build-fsw --release)
+just check-web     # type-check and build the web console only
+just build-web     # build the web console into ground/web/dist
 just gen-protocol  # regenerate Python & Rust codecs from protocol/packets.toml
 ```
 
@@ -29,13 +31,41 @@ uv add --dev <pkg> # add a dev/test dependency
 ## Running Kestrel
 
 ```bash
-just run                 # world + Rust fsw in LIVE mode (real UTC)
-just run-scenario        # world + Rust fsw in SCENARIO mode at 100x warp
-just run-scenario 1000   # world + Rust fsw in SCENARIO mode at 1000x warp
+just run                 # web console + world + Rust fsw in LIVE mode (real UTC)
+just run-scenario        # the same in SCENARIO mode at 100x warp
+just run-scenario 1000   # the same at 1000x warp
 ```
 
-Add `--no-radio-gate` to `world.run` to disable pass contact gating and stream continuously:
+Then open <http://localhost:8765>. Click **Live** or **Scenario** in the top left to change mode or warp.
+
+Extra flags go to `ground/server.py`:
+
+```bash
+just run --no-radio-gate             # ignore station contact and stream continuously
+just run-scenario 100 --port 8800    # serve the console on another port
+just run --world-port 9002           # attach to a world.run already on UDP port 9002
+```
+
+To run the world by itself:
 
 ```bash
 uv run python -m world.run --mode scenario --warp 100 --port 9002 --no-radio-gate
+```
+
+## Console commands
+
+Type anywhere on the page. Commands only reach the spacecraft during a pass.
+
+| Command | What it does |
+| --- | --- |
+| `PING` | Checks the command link |
+| `TIME_SYNC` | Reports ground time minus onboard time (does not adjust the clock) |
+| `DUMP_STORED [utc_s]` | Downloads the recorder and event log, from a Unix time if given |
+| `HELP`, `CLEAR` | Handled by the page, never sent |
+
+## Working on the frontend
+
+```bash
+just run           # terminal 1: server on 8765
+just dev-web       # terminal 2: hot-reloading page on http://localhost:5173
 ```

@@ -14,14 +14,19 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Split `ground` out from `world` into its own process (`world/run.py` ↔ `fsw` ↔ `ground/link.py` over CCSDS UDP)
 - [x] Ground stations (Svalbard, Punta Arenas), AOS/LOS contact window, pass schedule, and X-band transmitter power load during passes
 - [x] Onboard recorder & `EventLog` read-back, `DUMP_STORED` gap-filling (keyed by `tick`/`utc_s`, keeping CCSDS seq gaps for Lost Frames only), commands with acknowledgements, and radio contact gating
-- [~] Thin TypeScript/React web console (`ground/web/`): build the full responsive design layout (all panels, 3D globe, sparklines with dump gaps, pass table, event log, command console) from the start; wire live telemetry/commands as each phase lands, and display honest `—` / unmodelled placeholders for later-phase panels (propulsion, attitude) rather than fake data
+- [x] Thin TypeScript/React web console (`ground/web/`) fed by a WebSocket bridge (`ground/server.py`): Orbit, Systems, Attitude and Commands views, 3D globe, sparklines with dump gaps, pass table, event log and command console; later-phase panels show `—`
+- [ ] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
+- [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
+- [ ] Command and restart events from `fsw`: started or restored (with the reason and time away), command received, command rejected
 - [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Port the exported mockup into `ground/web/` (Step 3.5: thin TypeScript/React web console + WebSocket bridge), then add `fsw` state save/restore and LIVE exit snapshots with catch-up (Step 3.6).
+- Recorder fill level: add a stored-frame count to `Housekeeping`, fill it from `recorder_len()` in `fsw`, regenerate the packets, and wire the console's two empty Recorder readouts to it.
+- `fsw` state save/restore and LIVE exit snapshots with catch-up on restart (Step 3.6). The started/restored event belongs with this step: it is what shows the gap in the log after a restart.
 
 ## Notes for later
 
 - **Power:** handle 0% battery brownout before the 200 W thruster arrives (Phase 5).
+- **Console layout (later):** let panels be resized, hidden and shown, within strict limits: fixed column widths to choose from, minimum heights, and one button to reset.
 - **Datasheets (Phases 5–6):** double-check the Simera camera model and 200 W krypton Hall thruster datasheet before locking Phase 5–6 constants.

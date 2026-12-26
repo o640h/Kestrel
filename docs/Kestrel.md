@@ -94,6 +94,7 @@ The orbit behaves like a real one.
 - Drag from the plate geometry, and slow unpowered decay.
 - Synthetic space weather, `TRIGGER_STORM` from ground.
 - fsw onboard propagator in Rust.
+- New events: storm detected and passed, onboard propagator drifting from GNSS.
 - [ ] **Done when:** density follows `pymsis` from 200 to 600 km, unpowered decay matches a published lifetime estimate, and fsw's propagator matches world's back-to-back under the same force model.
 
 ### Phase 5: Propulsion and Propellant
@@ -104,6 +105,7 @@ Kestrel can move itself, and propellant is a resource to manage.
 - Krypton tank: mass, pressure from temperature, linked to the thermal model.
 - Onboard propellant gauging.
 - Orbit raising from the rideshare drop-off altitude, station-keeping within a band, a Δv ledger, a propellant forecast.
+- New events: burn started, finished and aborted (with Δv and propellant used), altitude band reached or left, propellant low, gauge disagreement.
 - [ ] **Done when:** raising from 500 to 525 km uses the Δv a low-thrust spiral predicts (the difference in circular speeds, ~14 m/s), propellant use matches the rocket equation, and the gauge's error grows sensibly as the tank empties.
 
 ### Phase 6: The Mission
@@ -114,12 +116,14 @@ The reason it's up there.
 - Planner: intent commands, plans and reasoned refusals that state their Δv and propellant cost.
 - Blue carbon sites, tides, clouds, imaging constraints.
 - A toy habitat-map product. Modes.
+- New events: mode changed, plan accepted, refused, step started and completed, image taken or skipped, each with its reason code.
 - [ ] **Done when:** an `OBSERVE` request becomes a feasible plan with its cost, executes, and the image arrives in a pass dump.
 
 ### Phase 7: Attitude
 
 Which way Kestrel points now matters, along with the trade-offs between power, imaging, downlink and drag.
 
+- New events, added with the sub-step that needs them: pointing gained and lost, wheel saturating, momentum dump started and finished, detumbled, sensor rejected by the filter.
 - **7a Rigid body:** quaternion and angular velocity, Euler's equation, RK4 at 10–20 Hz, quaternion renormalised every step.
   - [ ] **Done when:** torque-free motion conserves angular momentum and energy, and a spin about the intermediate axis flips (the Dzhanibekov effect).
 - **7b Disturbance torques:** gravity gradient, residual magnetic dipole, and aerodynamic torque from the plate model.
@@ -135,6 +139,7 @@ Which way Kestrel points now matters, along with the trade-offs between power, i
 
 ### Phase 8: Faults and Space Weather
 
+- New events: fault detected, each response step taken, recovered, Safe entered and left.
 - [ ] **Done when:** the fault table is implemented and every fault can be injected from ground.
 
 ### Branches
@@ -454,7 +459,7 @@ ground  <-UDP->  world  <-UDP->  fsw
 
 - **Commands carry intent.** The planner replies with a plan or a reasoned refusal (`OBSERVE site=<id> by=<utc>`, `SET_ALT_BAND`, `PLAN_QUERY`, `DUMP_STORED`). For example: `OBSERVE ACCEPTED plan=#14: lower 6 km over 3 d, pass 10:42 UTC at low tide, cost 7 m/s (0.09 kg Kr)`. In VLEO the reply adds days of life.
 - **Fault handling:** limit and trend monitors, then a response ladder: retry, switch to the backup, change mode, go to Safe.
-- **Event log:** every decision is logged with its reason.
+- **Event log:** every decision is logged with its reason. When it fills, routine events are overwritten before alarms.
 
 ### Faults
 

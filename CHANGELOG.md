@@ -4,11 +4,32 @@
 
 ### Added
 
+- Web console: `ground/server.py` bridges `GroundLink` to the browser over WebSocket (20 Hz poll, 4 Hz JSON snapshots, loopback only), and `ground/web/` (Vite, React, TypeScript) renders it as Orbit, Systems, Attitude and Commands views with a WebGL globe, sparklines that break across missing data, and a command console. All derived values (orbit elements, look angles, passes, predicted position) are computed in Python; propulsion, attitude and planning panels show `—` until their phases.
+- Smooth globe motion: the server runs the globe on an evenly paced clock, and the browser blends between its scenes at the display's frame rate, half a second behind.
+- Globe rendering and camera: NASA terrain and night lights with Natural Earth coastlines, filtered so it does not shimmer, a fainter graticule and a thinner atmosphere rim; a camera that turns evenly with the orbit, glides after a drag and returns to the craft after 10 seconds idle; and slow ripples from a ground station in contact.
+- Header with a live or scenario indicator that opens a mode switch and speed slider, the current station or next pass, and UTC, counted in the same whole seconds so they tick together. Time since loss of signal shows in the Radio panel, and sunlight or eclipse in the Orbit panel.
+- Power flow in watts for every load: the server shares the measured total between avionics, X-band transmitter and heaters, and shows shunted power alongside.
+- Orbit, state vector and sunlight stay current between passes: the ground coasts the last downlinked state forward, and the next pass corrects it.
+- Blue for battery charge, temperatures and the charts, with each slider matching its number; yellow and red take over both when a limit is crossed.
+- A quiet outline of the globe while telemetry loads or a new session starts, which fades into the first real scene.
+- Motion in the web console: staggered load-in, sliding tab highlight, view transitions, a pulse along live power paths and row hover, all off when the system asks for reduced motion.
+- `GroundLink.start_dump()`, `dumping`, `dump_records` and an `acks` queue, so typed `DUMP_STORED` commands page through the whole recorder and no acknowledgement is lost when several arrive together.
 - Zero-heap Rust onboard telemetry recorder (`fsw/src/recorder.rs`), chronological `EventLog` read-back, `Command`/`CommandAck` handler (`PING`, `TIME_SYNC`, `DUMP_STORED`), and radio contact gating in `world/run.py` + `ground/link.py` (packets only flow during station passes, automatic `DUMP_STORED` at AOS, stale indicator outside contact).
 - Ground stations (`world/stations.py`, Svalbard & Punta Arenas in `missions/sso.toml`) with hand-coded WGS84 `geodetic_to_ecef`, ENU elevation/azimuth/range/Doppler, pass prediction verified against `skyfield`, and `+25 W` X-band transmitter power + thermal load during X-band passes.
 
+### Changed
+
+- Limit events are now one per limit and carry the reading that crossed it (`limit` field in the `Event` packet), so two limits tripping in the same second are both reported.
+- The onboard event log drops routine events before alarms when full, with half the log kept for the newest events either way.
+- `just check` runs `pyright` over the Python code.
+- `just run` and `just run-scenario` now build and serve the web console on <http://localhost:8765>; `just check` and CI also type-check and build it.
+
 ### Fixed
 
+- A `DUMP_STORED` asking for a future time no longer stops later passes downloading: the checkpoint only moves with frames received.
+- A broken time or position reading no longer stops the console server, which flies on from the last believable frame; a page that stops reading is disconnected so that it reconnects.
+- Station names on the globe slide clear of the craft's name as it passes over.
+- Bounded everything the console keeps: seen event keys in `GroundLink`, typed commands, and globe GPU memory, which is handed back on leaving the Orbit view. Chart history is only sent when it changes.
 - Paged `DUMP_STORED` into 64-frame chunks with page-completeness retries, checkpointing per completed page, sorted deduplicated telemetry history, and 20 Hz ground link polling so full 512-frame recorder dumps never overflow UDP buffers even at 1000× warp.
 
 ### Removed

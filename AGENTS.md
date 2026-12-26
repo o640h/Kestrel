@@ -23,6 +23,7 @@ Context for AI agents working on **Kestrel**. Read `docs/Kestrel.md` for the ful
 - After each step or change, suggest a **single-sentence** commit message in conventional commit format **without scopes/parentheses**:
   - Good: `feat: add fixed-step RK4 integrator`
   - Bad: `feat(world): add fixed-step RK4 integrator`
+- **Never credit an AI** in commits or pull requests: no `Co-Authored-By` lines, no "Generated with" footers. The user is the only author.
 
 ## Docs and style
 
