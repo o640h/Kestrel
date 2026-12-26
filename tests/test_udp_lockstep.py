@@ -463,6 +463,47 @@ def test_ground_link_live_paged_dump_recovers_full_512_frame_history() -> None:
 
 
 @pytest.mark.integration
+def test_live_start_between_passes_sends_last_real_pass_snapshot() -> None:
+    """LIVE started between passes opens on the last real pass (never present-time telemetry)."""
+    cfg = MissionConfig.from_file(Path("missions/sso.toml"))
+    # Find a timestamp ~15 mins after a Svalbard pass ends (guaranteed out of contact)
+    probe = Simulation(cfg, mode="live", start_utc=datetime(2026, 12, 26, 12, 0, 0, tzinfo=UTC))
+    was_in_contact = False
+    after_los_s = 0
+    for _ in range(int(probe.period_s) * 2):
+        probe.step(1)
+        if probe.contact is not None:
+            was_in_contact = True
+            after_los_s = 0
+        elif was_in_contact:
+            after_los_s += 1
+            if after_los_s >= 900:
+                break
+    assert after_los_s >= 900
+
+    sim, fsw = start_live_session(cfg, target_utc=probe.utc, warmup_orbits=5)
+    try:
+        from world.run import collect_snapshot
+
+        assert sim.contact is None
+        assert sim.last_contact_hk is not None
+        assert sim.last_hk is not None
+        # Last real pass happened ~15 mins before target_utc, never at present time
+        gap_s = sim.last_hk.utc_s - sim.last_contact_hk.utc_s
+        assert 600.0 <= gap_s <= 1_800.0
+
+        frames, events = collect_snapshot(sim, fsw, in_contact=False)
+        cutoff = sim.last_contact_hk.utc_s
+        assert len(frames) > 1
+        assert all(f.utc_s <= cutoff for f in frames)
+        assert all(ev.utc_s <= cutoff for ev in events)
+        assert frames[-1].utc_s == cutoff
+        assert frames[-1].utc_s < sim.last_hk.utc_s
+    finally:
+        fsw.close()
+
+
+@pytest.mark.integration
 def test_ground_link_reports_world_death() -> None:
     """Terminating the spawned world process cleans up fsw and makes poll raise RuntimeError."""
     with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=10) as ground:

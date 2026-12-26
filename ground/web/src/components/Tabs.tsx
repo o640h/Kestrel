@@ -90,6 +90,7 @@ const SYSTEM_CHARTS: Series[] = [
   SERIES.net,
   SERIES.tank,
   SERIES.altitude,
+  SERIES.recorder,
 ];
 
 export function SystemsTab(props: TabProps) {
@@ -114,7 +115,6 @@ export function SystemsTab(props: TabProps) {
             {SYSTEM_CHARTS.map((s) => (
               <Chart key={s.key} series={s} snapshot={snapshot} hover={hover} onHover={setHover} />
             ))}
-            <EmptyChart title="Recorder" />
             <HourAxis window={window} />
             <HourAxis window={window} />
           </div>

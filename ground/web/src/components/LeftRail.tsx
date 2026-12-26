@@ -242,7 +242,13 @@ function Radio({ s }: Props) {
         unit="kHz"
         hint="Radio Frequency Shift From The Craft's Motion, Positive While Approaching"
       />
-      <RangeRow label="Recorder" value={DASH} at={null} range={[0, 1]} />
+      <RangeRow
+        label="Recorder"
+        value={num(s?.hk?.recorder_fill, 1, 100)}
+        unit="%"
+        at={s?.hk?.recorder_fill ?? null}
+        range={[0, 1]}
+      />
     </Panel>
   );
 }

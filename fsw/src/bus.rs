@@ -212,6 +212,7 @@ impl FlightSoftware {
             battery_heater_on,
             tank_heater_on,
         };
+        let next_recorded = self.recorder.len_after(sensor.tick);
         let hk = Housekeeping {
             tick: sensor.tick,
             utc_s: sensor.utc_s,
@@ -241,6 +242,7 @@ impl FlightSoftware {
             tank_heater_on,
             limit_flags: self.limits.flags(),
             event_count: u8::try_from(events.len()).unwrap_or(u8::MAX),
+            recorder_frames: u16::try_from(next_recorded).unwrap_or(u16::MAX),
         };
 
         self.recorder.record(hk);
@@ -515,6 +517,44 @@ mod tests {
         }
         // Ticks 0, 30, 60, 90 recorded on 30 s stride
         assert_eq!(fsw.recorder_len(), 4);
+
+        // Verify hk.recorder_frames increments 1, 2, 3 every 30 ticks and caps at RECORDER_CAP
+        let mut fsw2 = FlightSoftware::new(0.0, 1);
+        assert_eq!(
+            fsw2.step(sample_sensor(0, 1, 200.0))
+                .unwrap()
+                .hk
+                .recorder_frames,
+            1
+        );
+        assert_eq!(
+            fsw2.step(sample_sensor(15, 1, 200.0))
+                .unwrap()
+                .hk
+                .recorder_frames,
+            1
+        );
+        assert_eq!(
+            fsw2.step(sample_sensor(30, 1, 200.0))
+                .unwrap()
+                .hk
+                .recorder_frames,
+            2
+        );
+        assert_eq!(
+            fsw2.step(sample_sensor(60, 1, 200.0))
+                .unwrap()
+                .hk
+                .recorder_frames,
+            3
+        );
+        for i in 3..520u64 {
+            let out = fsw2.step(sample_sensor(i * 30, 1, 200.0)).unwrap();
+            assert_eq!(
+                out.hk.recorder_frames,
+                ((i + 1) as usize).min(crate::recorder::RECORDER_CAP) as u16
+            );
+        }
 
         let mut hk_buf = [crate::recorder::EMPTY_HK; 16];
         let mut ev_buf = [crate::events::EMPTY_EVENT; 16];

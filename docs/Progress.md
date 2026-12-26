@@ -15,18 +15,19 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Ground stations (Svalbard, Punta Arenas), AOS/LOS contact window, pass schedule, and X-band transmitter power load during passes
 - [x] Onboard recorder & `EventLog` read-back, `DUMP_STORED` gap-filling (keyed by `tick`/`utc_s`, keeping CCSDS seq gaps for Lost Frames only), commands with acknowledgements, and radio contact gating
 - [x] Thin TypeScript/React web console (`ground/web/`) fed by a WebSocket bridge (`ground/server.py`): Orbit, Systems, Attitude and Commands views, 3D globe, sparklines with dump gaps, pass table, event log and command console; later-phase panels show `—`
-- [ ] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
+- [x] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
 - [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
-- [ ] Command and restart events from `fsw`: started or restored (with the reason and time away), command received, command rejected
+- [ ] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
 - [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Recorder fill level: add a stored-frame count to `Housekeeping`, fill it from `recorder_len()` in `fsw`, regenerate the packets, and wire the console's two empty Recorder readouts to it.
-- `fsw` state save/restore and LIVE exit snapshots with catch-up on restart (Step 3.6). The started/restored event belongs with this step: it is what shows the gap in the log after a restart.
+- Add `SET_HEATER`, `CLEAR_RECORDER`, and the 4 onboard command/lifecycle events to `fsw` + `ground/server.py` + `docs/Commands.md` (Step 3.6a).
+- Add `fsw` state save/restore and LIVE exit snapshots with catch-up on restart (Step 3.6b) to complete Phase 3.
 
 ## Notes for later
 
+- **Recorder gauge (later):** switch the recorder fill metric from total stored frames to **undownlinked frames** (climbing between passes and dropping after `DUMP_STORED`), needed for the Phase 8 "Recorder full" fault.
 - **Power:** handle 0% battery brownout before the 200 W thruster arrives (Phase 5).
 - **Console layout (later):** let panels be resized, hidden and shown, within strict limits: fixed column widths to choose from, minimum heights, and one button to reset.
 - **Datasheets (Phases 5–6):** double-check the Simera camera model and 200 W krypton Hall thruster datasheet before locking Phase 5–6 constants.

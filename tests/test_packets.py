@@ -104,10 +104,12 @@ def test_sensor_tick_housekeeping_and_commands_round_trip() -> None:
         tank_heater_on=0,
         limit_flags=0x01020304,
         event_count=2,
+        recorder_frames=314,
     )
     hk_raw = hk.encode(seq=17)
-    assert hk_raw[-5:-1] == bytes([0x01, 0x02, 0x03, 0x04])  # limit_flags u32 BE
-    assert hk_raw[-1] == 2  # event_count u8
+    assert hk_raw[-7:-3] == bytes([0x01, 0x02, 0x03, 0x04])  # limit_flags u32 BE
+    assert hk_raw[-3] == 2  # event_count u8
+    assert hk_raw[-2:] == bytes([0x01, 0x3A])  # recorder_frames u16 BE (314)
     assert decode_any(hk_raw) == hk
 
     tc = Command(seq_id=7, cmd_id=CMD_DUMP_STORED, arg_u64=1_000, arg_f64=0.0)

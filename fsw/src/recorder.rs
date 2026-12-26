@@ -2,7 +2,7 @@ use crate::packets::Housekeeping;
 
 /// Store one Housekeeping frame every 30 s (~4.2 hours / 2.6 orbits in 512 slots, zero heap).
 pub const RECORD_STRIDE_TICKS: u64 = 30;
-pub const RECORDER_CAP: usize = 512;
+pub const RECORDER_CAP: usize = crate::packets::RECORDER_CAP as usize;
 /// Max Housekeeping frames sent per DUMP_STORED page so UDP socket buffers never overflow.
 pub const DUMP_PAGE_SIZE: usize = 64;
 
@@ -35,6 +35,7 @@ pub const EMPTY_HK: Housekeeping = Housekeeping {
     tank_heater_on: 0,
     limit_flags: 0,
     event_count: 0,
+    recorder_frames: 0,
 };
 
 /// Fixed-size onboard telemetry recorder ring buffer (zero heap allocation).
@@ -75,6 +76,16 @@ impl TelemetryRecorder {
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len
+    }
+
+    /// Number of stored frames after `record()` runs for `tick`.
+    #[must_use]
+    pub const fn len_after(&self, tick: u64) -> usize {
+        if tick.is_multiple_of(RECORD_STRIDE_TICKS) && self.len < RECORDER_CAP {
+            self.len + 1
+        } else {
+            self.len
+        }
     }
 
     #[must_use]

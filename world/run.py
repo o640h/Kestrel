@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from protocol.generated.packets import Command, decode_any
+from protocol.generated.packets import CMD_DUMP_STORED, Command, Event, Housekeeping, decode_any
 from world.link import FswLink
 from world.sim import MissionConfig, RunMode, Simulation, start_live_session
 
@@ -26,6 +26,52 @@ def _start_session(config: MissionConfig, mode: RunMode) -> tuple[Simulation, Fs
     )
     sim.attach_fsw(fsw)
     return sim, fsw
+
+
+def collect_snapshot(
+    sim: Simulation,
+    fsw: FswLink,
+    in_contact: bool,
+) -> tuple[list[Housekeeping], list[Event]]:
+    """Select the initial telemetry frames and events to send on ground hello."""
+    if in_contact:
+        frames = [sim.last_hk] if sim.last_hk is not None else []
+        return frames, list(sim.events)
+
+    # Out of contact: send telemetry from the last real pass (not present-time data),
+    # so LOS counts genuinely from that pass and charts start with real history.
+    if sim.last_contact_hk is not None:
+        cutoff_utc = sim.last_contact_hk.utc_s
+        frames: list[Housekeeping] = []
+        events: list[Event] = []
+        # Pull up to 2 pages (~64 mins) of recorded history up to the last pass
+        try:
+            since = max(0.0, cutoff_utc - 120 * 30.0)
+            _, page1, evs = fsw.send_command(
+                Command(seq_id=0, cmd_id=CMD_DUMP_STORED, arg_u64=0, arg_f64=since)
+            )
+            pages = list(page1)
+            if len(page1) >= 64 and page1[-1].utc_s < cutoff_utc:
+                _, page2, _ = fsw.send_command(
+                    Command(
+                        seq_id=0,
+                        cmd_id=CMD_DUMP_STORED,
+                        arg_u64=1,
+                        arg_f64=page1[-1].utc_s + 1e-3,
+                    )
+                )
+                pages.extend(page2)
+            frames.extend(hk_item for hk_item in pages if hk_item.utc_s <= cutoff_utc)
+            events.extend(ev for ev in evs if ev.utc_s <= cutoff_utc)
+        except TimeoutError:
+            pass
+        frames.append(sim.last_contact_hk)
+        return frames, events
+
+    if sim.last_hk is not None:
+        # Fresh SCENARIO launch before any pass has occurred yet
+        return [sim.last_hk], []
+    return [], []
 
 
 def run_world(
@@ -89,14 +135,13 @@ def run_world(
     def _send_snapshot() -> None:
         nonlocal seq_hk, seq_ev
         _send_status()
-        # Open ground on last-known telemetry (marked stale if currently out of contact)
-        if sim.last_hk is not None:
-            _send_packet(sim.last_hk.encode(seq=seq_hk))
+        frames, events = collect_snapshot(sim, fsw, _in_contact())
+        for hk_item in frames:
+            _send_packet(hk_item.encode(seq=seq_hk))
             seq_hk = (seq_hk + 1) & 0x3FFF
-        if _in_contact():
-            for ev in sim.events:
-                _send_packet(ev.encode(seq=seq_ev))
-                seq_ev = (seq_ev + 1) & 0x3FFF
+        for ev in events:
+            _send_packet(ev.encode(seq=seq_ev))
+            seq_ev = (seq_ev + 1) & 0x3FFF
 
     prev_contact_token = _contact_token()
 

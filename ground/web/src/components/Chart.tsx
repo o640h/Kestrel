@@ -41,6 +41,15 @@ export const SERIES = {
   load: { key: "load_power_w", title: "Load", unit: "W", digits: 1, minSpan: 40 },
   net: { key: "net_power_w", title: "Net Power", unit: "W", digits: 1, minSpan: 50 },
   altitude: { key: "alt_m", title: "Altitude", unit: "km", digits: 2, scale: 1e-3, minSpan: 5 },
+  recorder: {
+    key: "recorder_fill",
+    title: "Recorder",
+    unit: "%",
+    digits: 1,
+    scale: 100,
+    minSpan: 10,
+    top: 100,
+  },
   panel: temperature("panel_temp_c", "Panel"),
   bus: temperature("bus_temp_c", "Bus"),
   batteryTemp: temperature("battery_temp_c", "Battery"),
@@ -78,7 +87,6 @@ interface Paths {
   line: string;
   eclipse: string;
   range: [number, number];
-  last: { x: number; y: number } | null;
 }
 
 function buildPaths(
@@ -111,7 +119,6 @@ function buildPaths(
   let line = "";
   let eclipse = "";
   let prev = -Infinity;
-  let last: Paths["last"] = null;
   for (let i = 0; i < times.length; i++) {
     const t = times[i]!;
     const v = values[i];
@@ -129,22 +136,19 @@ function buildPaths(
       if (history.in_eclipse[i]) eclipse += `M${x(prev).toFixed(1)} ${base}L${px} ${base}`;
     }
     prev = t;
-    last = { x: x(t), y: y(v * scale) };
   }
-  return { line, eclipse, range, last };
+  return { line, eclipse, range };
 }
 
 interface ChartProps {
   series: Series;
   snapshot: Snapshot | null;
-  /** Mark the newest value with a dot. */
-  dot?: boolean;
   /** Time under the pointer, shared between charts. */
   hover?: number | null;
   onHover?: (t: number | null) => void;
 }
 
-export function Chart({ series, snapshot, dot = false, hover = null, onHover }: ChartProps) {
+export function Chart({ series, snapshot, hover = null, onHover }: ChartProps) {
   const box = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(box);
   const plotW = width - AXIS_W;
@@ -212,12 +216,6 @@ export function Chart({ series, snapshot, dot = false, hover = null, onHover }: 
             </text>
             {hoverX != null && <path className="chart-cursor" d={`M${hoverX} 0V${height - 6}`} />}
             <path className="chart-line" d={paths.line} />
-            {dot && paths.last && (
-              <>
-                <circle className="chart-halo" cx={paths.last.x} cy={paths.last.y} r="6" />
-                <circle className="chart-dot" cx={paths.last.x} cy={paths.last.y} r="3.6" />
-              </>
-            )}
           </svg>
         ) : (
           <span className="empty">{snapshot ? "No Data In This Window" : ""}</span>
@@ -243,7 +241,7 @@ export function EmptyChart({ title }: { title: string }) {
 export function ChartPanel(props: ChartProps) {
   return (
     <section className="panel chart-panel" aria-label={props.series.title}>
-      <Chart dot {...props} />
+      <Chart {...props} />
     </section>
   );
 }

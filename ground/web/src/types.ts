@@ -49,6 +49,8 @@ export interface Housekeeping {
   tank_heater_on: number;
   limit_flags: number;
   event_count: number;
+  recorder_frames: number;
+  recorder_fill: Num;
 }
 
 /** Received during a pass, and predicted by the ground from the last frame between passes. */
@@ -101,7 +103,8 @@ export type SeriesKey =
   | "battery_temp_c"
   | "panel_temp_c"
   | "tank_temp_c"
-  | "alt_m";
+  | "alt_m"
+  | "recorder_fill";
 
 /** One array per field, all the same length and in time order. */
 export type History = Record<SeriesKey, Num[]> & {

@@ -30,6 +30,7 @@ pub const CMD_DUMP_STORED: u16 = 3;
 pub const ACK_OK: u8 = 0;
 pub const ACK_REJECTED: u8 = 1;
 pub const ACK_UNKNOWN: u8 = 2;
+pub const RECORDER_CAP: u16 = 512;
 
 fn write_bytes<const N: usize>(buf: &mut [u8], off: &mut usize, bytes: [u8; N]) {
     buf[*off..*off + N].copy_from_slice(&bytes);
@@ -272,12 +273,13 @@ pub struct Housekeeping {
     pub tank_heater_on: u8,
     pub limit_flags: u32,
     pub event_count: u8,
+    pub recorder_frames: u16,
 }
 
 impl Housekeeping {
     pub const APID: u16 = 3;
     pub const PACKET_TYPE: u16 = 0;
-    pub const PAYLOAD_SIZE: u16 = 188;
+    pub const PAYLOAD_SIZE: u16 = 190;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -324,6 +326,7 @@ impl Housekeeping {
         write_bytes(&mut buf, &mut off, self.tank_heater_on.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.limit_flags.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.event_count.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.recorder_frames.to_be_bytes());
         buf
     }
 
@@ -379,6 +382,7 @@ impl Housekeeping {
             tank_heater_on: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             limit_flags: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
             event_count: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            recorder_frames: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
         })
     }
 }

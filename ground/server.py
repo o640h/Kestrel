@@ -185,6 +185,9 @@ def history_columns(history: list[Housekeeping]) -> dict[str, list[float | None]
         for name, digits in _HISTORY_FIELDS
     }
     columns["net_power_w"] = [_finite(round(net_power_w(hk), 1)) for hk in history]
+    columns["recorder_fill"] = [
+        _finite(round(hk.recorder_frames / p.RECORDER_CAP, 4)) for hk in history
+    ]
     return columns
 
 
@@ -665,7 +668,14 @@ class ConsoleBridge:
                 "hk_age_s": max(0.0, now_utc_s - fix.utc_s) if fix and now_utc_s else None,
                 "error": self.error,
             },
-            "hk": {k: _finite(v) for k, v in asdict(hk).items()} if hk is not None else None,
+            "hk": (
+                {
+                    **{k: _finite(v) for k, v in asdict(hk).items()},
+                    "recorder_fill": _finite(round(hk.recorder_frames / p.RECORDER_CAP, 4)),
+                }
+                if hk is not None
+                else None
+            ),
             "power": {"net_w": _finite(net_power_w(hk)), "loads": load_split(hk)} if hk else None,
             "orbit": self._orbit(),
             "limits": limit_rows(hk),

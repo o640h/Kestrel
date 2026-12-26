@@ -35,6 +35,7 @@ CMD_DUMP_STORED: int = 3
 ACK_OK: int = 0
 ACK_REJECTED: int = 1
 ACK_UNKNOWN: int = 2
+RECORDER_CAP: int = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,13 +204,14 @@ class Housekeeping:
     tank_heater_on: int
     limit_flags: int
     event_count: int
+    recorder_frames: int
 
     APID: ClassVar[int] = 3
     PACKET_ID: ClassVar[int] = 3
     PACKET_TYPE: ClassVar[int] = 0
-    PAYLOAD_SIZE: ClassVar[int] = 188
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 188
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddddIBddddddddBBIB")
+    PAYLOAD_SIZE: ClassVar[int] = 190
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 190
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddddIBddddddddBBIBH")
 
     def encode(self, seq: int = 0) -> bytes:
         word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
@@ -245,6 +247,7 @@ class Housekeeping:
             self.tank_heater_on,
             self.limit_flags,
             self.event_count,
+            self.recorder_frames,
         )
 
     @classmethod

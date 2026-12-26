@@ -42,6 +42,9 @@ ACK_OK = ["u8", 0]
 ACK_REJECTED = ["u8", 1]
 ACK_UNKNOWN = ["u8", 2]
 
+# Onboard telemetry recorder capacity (512 x 30 s = ~4.2 hours)
+RECORDER_CAP = ["u16", 512]
+
 [packets.SensorTick]
 id = 1
 type = "tc"
@@ -113,6 +116,7 @@ fields = [
     ["tank_heater_on", "u8"],
     ["limit_flags", "u32"],
     ["event_count", "u8"],
+    ["recorder_frames", "u16"],
 ]
 
 [packets.Event]

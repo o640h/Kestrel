@@ -4,6 +4,8 @@
 
 ### Added
 
+- Recorder fill level (`recorder_frames` and `RECORDER_CAP = 512` in `protocol/packets.toml`), populated by Rust `fsw` in `Housekeeping` and wired into the web console's Radio panel and Systems Recorder chart.
+- Real last-pass snapshot on LIVE start outside contact: `world/run.py` now opens `ground` with telemetry, events, and ~1 hour of recorded history from the last real pass during warm-up so `LOS` counts genuinely from that pass instead of from app launch.
 - Web console: `ground/server.py` bridges `GroundLink` to the browser over WebSocket (20 Hz poll, 4 Hz JSON snapshots, loopback only), and `ground/web/` (Vite, React, TypeScript) renders it as Orbit, Systems, Attitude and Commands views with a WebGL globe, sparklines that break across missing data, and a command console. All derived values (orbit elements, look angles, passes, predicted position) are computed in Python; propulsion, attitude and planning panels show `—` until their phases.
 - Smooth globe motion: the server runs the globe on an evenly paced clock, and the browser blends between its scenes at the display's frame rate, half a second behind.
 - Globe rendering and camera: NASA terrain and night lights with Natural Earth coastlines, filtered so it does not shimmer, a fainter graticule and a thinner atmosphere rim; a camera that turns evenly with the orbit, glides after a drag and returns to the craft after 10 seconds idle; and slow ripples from a ground station in contact.

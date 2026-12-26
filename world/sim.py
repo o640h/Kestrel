@@ -101,6 +101,7 @@ class Simulation:
         self.tick: int = 0
         self.last_hk: Housekeeping | None = None
         self.last_cmd: ActuatorCmd | None = None
+        self.last_contact_hk: Housekeeping | None = None
         self.events: deque[Event] = deque(maxlen=64)
 
         a = R_EARTH + config.altitude_m
@@ -192,6 +193,8 @@ class Simulation:
         hk, cmd = self._fsw.step(self.sense(self.tick))
         self.last_hk = hk
         self.last_cmd = cmd
+        if self.contact is not None:
+            self.last_contact_hk = hk
         self.events.extend(self._fsw.last_events)
         return hk
 
@@ -263,6 +266,8 @@ class Simulation:
                 hk, cmd = self._fsw.step(self.sense(self.tick))
                 self.last_hk = hk
                 self.last_cmd = cmd
+                if self.contact is not None:
+                    self.last_contact_hk = hk
                 self.events.extend(self._fsw.last_events)
 
     def telemetry(self) -> Telemetry:

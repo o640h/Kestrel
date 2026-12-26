@@ -521,7 +521,6 @@ h2 {
 
 /* Out of contact, everything that came from telemetry dims, except a limit alarm */
 .chart-line,
-.chart-dot,
 .track-dot,
 .flow-leg,
 .flow-node,
@@ -542,7 +541,6 @@ h2 {
 .stale .left .predicted .value {
   opacity: 1;
 }
-.stale .chart-dot,
 .stale .flow-node.on {
   fill: #8e8e8e;
 }
@@ -690,14 +688,6 @@ h2 {
 }
 .chart-cursor {
   stroke: #707070;
-}
-.chart-halo {
-  fill: var(--panel);
-  animation: fade 0.3s 0.55s backwards;
-}
-.chart-dot {
-  fill: var(--dot);
-  animation: fade 0.3s 0.55s backwards;
 }
 
 .systems {
