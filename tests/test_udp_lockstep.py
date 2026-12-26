@@ -267,7 +267,7 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
             battery_soc=0.80,
             load_power_w=75.0,
             shunted_power_w=0.0,
-            bus_temp_c=18.0,
+            bus_temp_c=41.0,
             battery_temp_c=2.5,
             panel_temp_c=-35.0,
             tank_temp_c=5.0,
@@ -275,7 +275,9 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
         hk2, cmd2 = link.step(cold)
         assert cmd2.battery_heater_on == 1
         assert hk2.limit_flags != 0
-        assert 10 in {ev.event_id for ev in link.last_events}  # EVENT_LIMIT_YELLOW
+        # EVENT_LIMIT_YELLOW: two limits in one tick, each named (LIMIT_*) with its own reading
+        yellow = {ev.limit: ev.value for ev in link.last_events if ev.event_id == 10}
+        assert yellow == {4: 2.5, 16: 41.0}
 
 
 @pytest.mark.integration
@@ -344,7 +346,7 @@ def test_three_process_world_fsw_ground_ccsds_stream() -> None:
         assert ground.mode == "live"
         assert ground.lost_frames == 0
         # No duplicate events after switching to LIVE warm-up
-        ev_keys = [(ev.tick, ev.event_id, ev.utc_s) for ev in ground.events]
+        ev_keys = [(ev.tick, ev.event_id, ev.limit, ev.utc_s) for ev in ground.events]
         assert len(ev_keys) == len(set(ev_keys))
 
 

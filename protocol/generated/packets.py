@@ -280,14 +280,15 @@ class Event:
     utc_s: float
     event_id: int
     severity: int
+    limit: int
     value: float
 
     APID: ClassVar[int] = 4
     PACKET_ID: ClassVar[int] = 4
     PACKET_TYPE: ClassVar[int] = 0
-    PAYLOAD_SIZE: ClassVar[int] = 27
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 27
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdHBd")
+    PAYLOAD_SIZE: ClassVar[int] = 31
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 31
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdHBId")
 
     def encode(self, seq: int = 0) -> bytes:
         word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
@@ -299,6 +300,7 @@ class Event:
             self.utc_s,
             self.event_id,
             self.severity,
+            self.limit,
             self.value,
         )
 

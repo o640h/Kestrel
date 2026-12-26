@@ -390,13 +390,14 @@ pub struct Event {
     pub utc_s: f64,
     pub event_id: u16,
     pub severity: u8,
+    pub limit: u32,
     pub value: f64,
 }
 
 impl Event {
     pub const APID: u16 = 4;
     pub const PACKET_TYPE: u16 = 0;
-    pub const PAYLOAD_SIZE: u16 = 27;
+    pub const PAYLOAD_SIZE: u16 = 31;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -419,6 +420,7 @@ impl Event {
         write_bytes(&mut buf, &mut off, self.utc_s.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.event_id.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.severity.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.limit.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.value.to_be_bytes());
         buf
     }
@@ -451,6 +453,7 @@ impl Event {
             utc_s: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             event_id: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),
             severity: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            limit: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
             value: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
         })
     }

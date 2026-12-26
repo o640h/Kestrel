@@ -124,6 +124,7 @@ fields = [
     ["utc_s", "f64"],
     ["event_id", "u16"],
     ["severity", "u8"],
+    ["limit", "u32"], # LIMIT_* bit the event is about, 0 if none
     ["value", "f64"],
 ]
 

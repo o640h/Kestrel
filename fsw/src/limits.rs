@@ -32,6 +32,26 @@ pub const YELLOW_MASK: u32 =
 pub const RED_MASK: u32 =
     LIMIT_BAT_SOC_RED | LIMIT_BAT_TEMP_RED | LIMIT_BUS_TEMP_RED | LIMIT_TANK_TEMP_RED;
 
+/// The reading that a `LIMIT_*` bit watches.
+#[must_use]
+pub fn reading(bit: u32, s: &SensorTick) -> f64 {
+    match bit {
+        LIMIT_BAT_SOC_YELLOW | LIMIT_BAT_SOC_RED => s.battery_soc,
+        LIMIT_BAT_TEMP_YELLOW | LIMIT_BAT_TEMP_RED => s.battery_temp_c,
+        LIMIT_BUS_TEMP_YELLOW | LIMIT_BUS_TEMP_RED => s.bus_temp_c,
+        LIMIT_TANK_TEMP_YELLOW | LIMIT_TANK_TEMP_RED => s.tank_temp_c,
+        _ => f64::NAN,
+    }
+}
+
+/// Single bits set in `flags`, highest first, so red comes before the yellow of the same limit.
+pub fn bits(flags: u32) -> impl Iterator<Item = u32> {
+    (0..u32::BITS)
+        .rev()
+        .map(|i| 1 << i)
+        .filter(move |bit| flags & bit != 0)
+}
+
 fn check_low(active: bool, val: f64, trip: f64, clear: f64) -> bool {
     if !val.is_finite() || val < trip {
         true

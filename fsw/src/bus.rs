@@ -3,7 +3,7 @@ use crate::events::{
     EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
     EVENT_TANK_HEATER_ON, EventLog, SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
 };
-use crate::limits::{LimitMonitor, RED_MASK, YELLOW_MASK};
+use crate::limits::{self, LimitMonitor, RED_MASK};
 use crate::orbit::OrbitTracker;
 use crate::packets::{
     ACK_OK, ACK_UNKNOWN, ActuatorCmd, CMD_DUMP_STORED, CMD_PING, CMD_TIME_SYNC, Command,
@@ -190,18 +190,17 @@ impl FlightSoftware {
 
         // 3. Green / yellow / red limit monitors
         let (added, cleared) = self.limits.update(&sensor);
-        if (added & RED_MASK) != 0 {
-            events.push(EVENT_LIMIT_RED, SEV_RED, f64::from(added & RED_MASK));
+        for bit in limits::bits(added) {
+            let (id, severity) = if bit & RED_MASK != 0 {
+                (EVENT_LIMIT_RED, SEV_RED)
+            } else {
+                (EVENT_LIMIT_YELLOW, SEV_YELLOW)
+            };
+            events.push_limit(id, severity, bit, limits::reading(bit, &sensor));
         }
-        if (added & YELLOW_MASK) != 0 {
-            events.push(
-                EVENT_LIMIT_YELLOW,
-                SEV_YELLOW,
-                f64::from(added & YELLOW_MASK),
-            );
-        }
-        if cleared != 0 {
-            events.push(EVENT_LIMIT_CLEARED, SEV_INFO, f64::from(cleared));
+        for bit in limits::bits(cleared) {
+            let value = limits::reading(bit, &sensor);
+            events.push_limit(EVENT_LIMIT_CLEARED, SEV_INFO, bit, value);
         }
         self.event_log.extend(events.as_slice());
 
@@ -470,12 +469,16 @@ mod tests {
         let out = fsw.step(hot).expect("tick 1");
         assert_ne!(out.hk.limit_flags & LIMIT_BAT_SOC_RED, 0);
         assert_ne!(out.hk.limit_flags & LIMIT_BUS_TEMP_RED, 0);
-        assert!(
+        // One event per limit, each with the reading that crossed it
+        let red = |limit| {
             out.events
                 .as_slice()
                 .iter()
-                .any(|e| e.event_id == EVENT_LIMIT_RED)
-        );
+                .find(|e| e.event_id == EVENT_LIMIT_RED && e.limit == limit)
+                .map(|e| e.value)
+        };
+        assert_eq!(red(LIMIT_BAT_SOC_RED), Some(0.12));
+        assert_eq!(red(LIMIT_BUS_TEMP_RED), Some(52.0));
     }
 
     #[test]
@@ -484,10 +487,13 @@ mod tests {
         let mut broken = sample_sensor(1, 1, 200.0);
         broken.battery_soc = f64::NAN;
         broken.battery_temp_c = f64::NAN;
+        broken.bus_temp_c = f64::NAN;
+        broken.tank_temp_c = f64::NAN;
 
         let out = fsw.step(broken).expect("tick 1");
         assert_ne!(out.hk.limit_flags & LIMIT_BAT_SOC_RED, 0);
         assert_ne!(out.hk.limit_flags & crate::limits::LIMIT_BAT_TEMP_RED, 0);
+        assert_eq!(out.events.len(), 8); // every limit reported, none dropped
     }
 
     #[test]
