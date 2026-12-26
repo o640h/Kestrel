@@ -9,6 +9,10 @@ __pycache__/
 *.egg-info/
 dist/
 
+# Web console
+ground/web/node_modules/
+ground/web/dist/
+
 # Rust / Cargo
 target/
 
