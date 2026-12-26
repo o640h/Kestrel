@@ -149,7 +149,10 @@ def run_world(
                     continue
                 if isinstance(pkt, Command):
                     ground_addr = addr
-                    ack, dumped_hk, dumped_ev = fsw.send_command(pkt)
+                    try:
+                        ack, dumped_hk, dumped_ev = fsw.send_command(pkt)
+                    except TimeoutError:
+                        continue  # don't crash world if a single command times out
                     for hk_item in dumped_hk:
                         _send_packet(hk_item.encode(seq=seq_hk))
                         seq_hk = (seq_hk + 1) & 0x3FFF

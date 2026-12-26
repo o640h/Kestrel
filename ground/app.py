@@ -38,6 +38,7 @@ from protocol.generated.packets import (
 from world.orbit import State
 
 DEFAULT_MISSION = Path("missions/sso.toml")
+POLL_HZ = 20.0
 DISPLAY_HZ = 4.0
 
 _LABEL = "#9fb0c9"
@@ -403,6 +404,7 @@ class KestrelApp(App[None]):
             warp=self.warp,
             world_port=world_port,
         )
+        self._dirty = False
         self._shown_map: Text | None = None
 
     def compose(self) -> ComposeResult:
@@ -416,7 +418,8 @@ class KestrelApp(App[None]):
     def on_mount(self) -> None:
         self._link.poll()
         self._refresh_view()
-        self.set_interval(1.0 / DISPLAY_HZ, self._on_tick)
+        self.set_interval(1.0 / POLL_HZ, self._on_poll)
+        self.set_interval(1.0 / DISPLAY_HZ, self._on_display)
 
     def on_unmount(self) -> None:
         self._link.close()
@@ -437,12 +440,16 @@ class KestrelApp(App[None]):
         self._link.set_mode(self.mode)
         self._refresh_view()
 
-    def _on_tick(self) -> None:
-        updated = self._link.poll()
-        self.mode = self._link.mode
-        self.warp = self._link.warp
+    def _on_poll(self) -> None:
+        if self._link.poll():
+            self._dirty = True
+            self.mode = self._link.mode
+            self.warp = self._link.warp
+
+    def _on_display(self) -> None:
         stale_s = self._link.stale_seconds()
-        if updated or (stale_s is not None and stale_s >= 3.0):
+        if self._dirty or (stale_s is not None and stale_s >= 3.0):
+            self._dirty = False
             self._refresh_view()
 
     def _refresh_view(self) -> None:

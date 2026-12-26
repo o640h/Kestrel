@@ -7,7 +7,7 @@ use std::time::Duration;
 use kestrel_fsw::bus::FlightSoftware;
 use kestrel_fsw::events::{EMPTY_EVENT, EVENT_LOG_CAP};
 use kestrel_fsw::packets::{Command, SensorTick};
-use kestrel_fsw::recorder::{EMPTY_HK, RECORDER_CAP};
+use kestrel_fsw::recorder::{DUMP_PAGE_SIZE, EMPTY_HK};
 
 struct Config {
     port: u16,
@@ -92,7 +92,7 @@ fn main() -> io::Result<()> {
     let mut fsw = FlightSoftware::new(cfg.epoch_s, cfg.start_orbit);
     let mut buf = [0u8; 512];
     // Fixed-size scratch buffers allocated once before the loop (zero heap after startup)
-    let mut dump_hk = [EMPTY_HK; RECORDER_CAP];
+    let mut dump_hk = [EMPTY_HK; DUMP_PAGE_SIZE];
     let mut dump_ev = [EMPTY_EVENT; EVENT_LOG_CAP];
     let mut seq_hk: u16 = 0;
     let mut seq_event: u16 = 0;

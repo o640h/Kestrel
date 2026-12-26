@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Self
 
 from protocol.generated.packets import (
+    CMD_DUMP_STORED,
     ActuatorCmd,
     Command,
     CommandAck,
@@ -131,6 +132,10 @@ class FswLink:
                     elif isinstance(pkt, Event):
                         dumped_ev.append(pkt)
                     elif isinstance(pkt, CommandAck) and pkt.seq_id == cmd.seq_id:
+                        if cmd.cmd_id == CMD_DUMP_STORED:
+                            expected = round(pkt.value)
+                            if len(dumped_hk) + len(dumped_ev) != expected:
+                                break  # incomplete UDP dump page: retry cleanly
                         return (pkt, dumped_hk, dumped_ev)
             except TimeoutError, ConnectionRefusedError:
                 if self._proc.poll() is not None:

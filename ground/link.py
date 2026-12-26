@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 from protocol.generated.packets import (
+    ACK_OK,
     CMD_DUMP_STORED,
     Command,
     CommandAck,
@@ -23,6 +24,9 @@ type RunMode = Literal["live", "scenario"]
 _HEARTBEAT_INTERVAL_S = 1.0
 _HELLO_RETRY_S = 0.5
 _CHILD_IDLE_TIMEOUT_S = 5.0
+_DUMP_PAGE_SIZE = 64
+_DUMP_RETRY_S = 2.0
+_HISTORY_MAX_FRAMES = 1024
 
 
 class GroundLink:
@@ -82,7 +86,7 @@ class GroundLink:
         self.last_hk_seq: int | None = None
         self.last_rx_mono: float | None = None
         self.lost_frames: int = 0
-        self.history: deque[Housekeeping] = deque(maxlen=1024)
+        self._history_by_tick: dict[int, Housekeeping] = {}
         self.events: deque[Event] = deque(maxlen=128)
         self._seen_events: set[tuple[int, int, float]] = set()
         self._session_id: int | None = None
@@ -92,8 +96,30 @@ class GroundLink:
         self.last_ack: CommandAck | None = None
         self._last_ping = 0.0
 
+        # Track last UTC actually downlinked in contact (not the initial stale snapshot)
+        self._last_contact_utc: float = 0.0
+        # Paged DUMP_STORED state
+        self._dump_seq_id: int | None = None
+        self._dump_since_utc: float = 0.0
+        self._dump_hk_only: bool = False
+        self._dump_sent_mono: float = 0.0
+        self._dump_page_hk: int = 0
+        self._dump_page_ev: int = 0
+        self._dump_page_max_utc: float = 0.0
+
         self._send_ctrl("hello")
         self._last_ping = time.monotonic()
+
+    @property
+    def history(self) -> list[Housekeeping]:
+        """Chronologically sorted, deduplicated Housekeeping history (for sparklines)."""
+        return [self._history_by_tick[k] for k in sorted(self._history_by_tick)]
+
+    def _record_history(self, hk: Housekeeping) -> None:
+        self._history_by_tick[hk.tick] = hk
+        if len(self._history_by_tick) > _HISTORY_MAX_FRAMES:
+            oldest = min(self._history_by_tick)
+            del self._history_by_tick[oldest]
 
     def _send_ctrl(self, msg: str) -> None:
         try:
@@ -113,6 +139,22 @@ class GroundLink:
             pass
         return seq_id
 
+    def _request_dump_page(self, since_utc: float, *, hk_only: bool) -> None:
+        self._dump_since_utc = since_utc
+        self._dump_hk_only = hk_only
+        self._dump_page_hk = 0
+        self._dump_page_ev = 0
+        self._dump_page_max_utc = since_utc
+        self._dump_sent_mono = time.monotonic()
+        self._dump_seq_id = self.send_command(
+            CMD_DUMP_STORED,
+            arg_u64=1 if hk_only else 0,
+            arg_f64=since_utc,
+        )
+
+    def _clear_dump(self) -> None:
+        self._dump_seq_id = None
+
     def set_warp(self, warp: int) -> None:
         self.warp = warp
         self._send_ctrl(f"warp {warp}")
@@ -122,7 +164,9 @@ class GroundLink:
         self.warp = 1 if mode == "live" else 100
         self.contact_station = None
         self.last_hk = None
-        self.history.clear()
+        self._last_contact_utc = 0.0
+        self._clear_dump()
+        self._history_by_tick.clear()
         self.events.clear()
         self._seen_events.clear()
         self._awaiting_session = True
@@ -157,6 +201,14 @@ class GroundLink:
             self._send_ctrl("ping")
             self._last_ping = now
 
+        # Retry an unanswered dump page while still in contact
+        if (
+            self._dump_seq_id is not None
+            and self.contact_station is not None
+            and (now - self._dump_sent_mono) >= _DUMP_RETRY_S
+        ):
+            self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
+
         updated = False
         while True:
             try:
@@ -175,7 +227,9 @@ class GroundLink:
                     if self._session_id is not None and sid != self._session_id:
                         self.last_hk = None
                         self.last_hk_seq = None
-                        self.history.clear()
+                        self._last_contact_utc = 0.0
+                        self._clear_dump()
+                        self._history_by_tick.clear()
                         self.events.clear()
                         self._seen_events.clear()
                         prev_contact = None
@@ -188,10 +242,11 @@ class GroundLink:
                     self.contact_station = (
                         None if raw_contact == "none" else raw_contact.replace("_", " ")
                     )
-                    # On AOS transition, automatically request DUMP_STORED to fill the gap
-                    if prev_contact is None and self.contact_station is not None:
-                        since_utc = self.last_hk.utc_s if self.last_hk is not None else 0.0
-                        self.send_command(CMD_DUMP_STORED, arg_f64=since_utc)
+                    if self.contact_station is None:
+                        self._clear_dump()
+                    elif prev_contact is None:
+                        # AOS: start paged dump from the last UTC actually downlinked in contact
+                        self._request_dump_page(self._last_contact_utc, hk_only=False)
                     updated = True
                 continue
             if self._awaiting_session:
@@ -207,13 +262,24 @@ class GroundLink:
                     if seq != expected:
                         self.lost_frames += (seq - expected) & 0x3FFF
                 self.last_hk_seq = seq
-                self.history.append(pkt)
+                self._record_history(pkt)
+                if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
+                    self._dump_page_hk += 1
+                    self._dump_page_max_utc = pkt.utc_s
+                if (
+                    self._dump_seq_id is None
+                    and self.contact_station is not None
+                    and pkt.utc_s > self._last_contact_utc
+                ):
+                    self._last_contact_utc = pkt.utc_s
                 # DUMP_STORED sends older frames first; never rewind last_hk backwards
                 if self.last_hk is None or pkt.tick >= self.last_hk.tick:
                     self.last_hk = pkt
                     self.last_rx_mono = now
                 updated = True
             elif isinstance(pkt, Event):
+                if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
+                    self._dump_page_ev += 1
                 ev_key = (pkt.tick, pkt.event_id, pkt.utc_s)
                 if ev_key not in self._seen_events:
                     self._seen_events.add(ev_key)
@@ -221,6 +287,27 @@ class GroundLink:
                     updated = True
             elif isinstance(pkt, CommandAck):
                 self.last_ack = pkt
+                if (
+                    pkt.cmd_id == CMD_DUMP_STORED
+                    and pkt.seq_id == self._dump_seq_id
+                    and pkt.status == ACK_OK
+                ):
+                    expected_items = round(pkt.value)
+                    received_items = self._dump_page_hk + self._dump_page_ev
+                    if received_items < expected_items and self.contact_station is not None:
+                        # Short page due to UDP drop: retry same page
+                        self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
+                    elif self._dump_page_hk >= _DUMP_PAGE_SIZE and self.contact_station is not None:
+                        # Advance checkpoint for the finished page before requesting the next
+                        self._last_contact_utc = max(
+                            self._last_contact_utc, self._dump_page_max_utc
+                        )
+                        self._request_dump_page(self._dump_page_max_utc + 1e-3, hk_only=True)
+                    else:
+                        self._last_contact_utc = max(
+                            self._last_contact_utc, self._dump_page_max_utc
+                        )
+                        self._clear_dump()
                 updated = True
         return updated
 

@@ -9,7 +9,7 @@ use crate::packets::{
     ACK_OK, ACK_UNKNOWN, ActuatorCmd, CMD_DUMP_STORED, CMD_PING, CMD_TIME_SYNC, Command,
     CommandAck, Event, Housekeeping, SensorTick,
 };
-use crate::recorder::TelemetryRecorder;
+use crate::recorder::{DUMP_PAGE_SIZE, TelemetryRecorder};
 use crate::thermal::HeaterController;
 
 /// Everything fsw emits for one tick (fixed-size, Copy, zero heap allocation).
@@ -84,6 +84,7 @@ impl FlightSoftware {
                 0,
             ),
             CMD_TIME_SYNC => {
+                // Measures ground-vs-onboard clock offset (ms); does not adjust the clock yet
                 let last_utc = self.last_reply.map_or(0.0, |(_, out)| out.hk.utc_s);
                 let offset_ms = (cmd.arg_f64 - last_utc) * 1_000.0;
                 (
@@ -98,8 +99,16 @@ impl FlightSoftware {
                 )
             }
             CMD_DUMP_STORED => {
-                let n_hk = self.recorder.copy_since(cmd.arg_f64, hk_out);
-                let n_ev = self.event_log.copy_since(cmd.arg_f64, ev_out);
+                // Paged dump: at most DUMP_PAGE_SIZE HK frames per request; arg_u64 == 0 includes events
+                let page_cap = hk_out.len().min(DUMP_PAGE_SIZE);
+                let n_hk = self
+                    .recorder
+                    .copy_since(cmd.arg_f64, &mut hk_out[..page_cap]);
+                let n_ev = if cmd.arg_u64 == 0 {
+                    self.event_log.copy_since(cmd.arg_f64, ev_out)
+                } else {
+                    0
+                };
                 (
                     CommandAck {
                         seq_id: cmd.seq_id,

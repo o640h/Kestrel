@@ -3,6 +3,8 @@ use crate::packets::Housekeeping;
 /// Store one Housekeeping frame every 30 s (~4.2 hours / 2.6 orbits in 512 slots, zero heap).
 pub const RECORD_STRIDE_TICKS: u64 = 30;
 pub const RECORDER_CAP: usize = 512;
+/// Max Housekeeping frames sent per DUMP_STORED page so UDP socket buffers never overflow.
+pub const DUMP_PAGE_SIZE: usize = 64;
 
 pub const EMPTY_HK: Housekeeping = Housekeeping {
     tick: 0,

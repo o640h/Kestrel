@@ -413,6 +413,54 @@ def test_fsw_command_and_dump_stored_over_udp() -> None:
 
 
 @pytest.mark.integration
+def test_full_512_frame_recorder_dump_transfers_every_frame() -> None:
+    """Filling all 512 recorder slots and paging DUMP_STORED recovers every single frame in order."""
+    with FswLink(epoch_s=1_000.0) as link:
+        # 512 recorded frames at stride 30 s -> ticks 0, 30, ..., 15330
+        for tick in range(0, 512 * 30, 30):
+            link.step(_sample_sensor(tick, sun_visible=1, array_power_w=300.0))
+
+        collected: list[int] = []
+        since_utc = 0.0
+        seq_id = 1
+        while True:
+            ack, page_hk, _ = link.send_command(
+                Command(
+                    seq_id=seq_id,
+                    cmd_id=CMD_DUMP_STORED,
+                    arg_u64=0 if seq_id == 1 else 1,
+                    arg_f64=since_utc,
+                )
+            )
+            assert ack.status == ACK_OK
+            collected.extend(h.tick for h in page_hk)
+            if len(page_hk) < 64:
+                break
+            since_utc = page_hk[-1].utc_s + 1e-3
+            seq_id += 1
+
+        assert len(collected) == 512
+        assert collected == [i * 30 for i in range(512)]
+
+
+@pytest.mark.integration
+def test_ground_link_live_paged_dump_recovers_full_512_frame_history() -> None:
+    """GroundLink in LIVE mode downloads all pages from the 512-frame recorder alongside live HK."""
+    with GroundLink(Path("missions/sso.toml"), mode="live", radio_gated=False) as ground:
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if len(ground.history) >= 512:
+                break
+            time.sleep(0.05)
+
+        hist = ground.history
+        assert len(hist) >= 512
+        ticks = [h.tick for h in hist]
+        assert ticks == sorted(set(ticks))
+
+
+@pytest.mark.integration
 def test_ground_link_reports_world_death() -> None:
     """Terminating the spawned world process cleans up fsw and makes poll raise RuntimeError."""
     with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=10) as ground:

@@ -40,3 +40,5 @@ Or run `world` (+ Rust `fsw`) and `ground` in separate terminals:
 uv run python -m world.run --mode scenario --warp 100 --port 9002
 uv run python -m ground.app --world-port 9002
 ```
+
+Add `--no-radio-gate` to `world.run` to disable pass contact gating and stream continuously.
