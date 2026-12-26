@@ -27,6 +27,7 @@ _CHILD_IDLE_TIMEOUT_S = 5.0
 _DUMP_PAGE_SIZE = 64
 _DUMP_RETRY_S = 2.0
 _HISTORY_MAX_FRAMES = 1024
+_SEEN_EVENTS_MAX = 1024  # far more than the onboard log can ever replay
 
 
 class GroundLink:
@@ -88,12 +89,14 @@ class GroundLink:
         self.lost_frames: int = 0
         self._history_by_tick: dict[int, Housekeeping] = {}
         self.events: deque[Event] = deque(maxlen=128)
-        self._seen_events: set[tuple[int, int, float]] = set()
+        self._seen_events: dict[tuple[int, int, int, float], None] = {}  # oldest first
         self._session_id: int | None = None
         self._awaiting_session: bool = False
         self._next_cmd_seq_id: int = 1
         self._cmd_ccsds_seq: int = 0
         self.last_ack: CommandAck | None = None
+        # Every ack in arrival order: one poll can drain several, so last_ack alone would lose some
+        self.acks: deque[CommandAck] = deque(maxlen=64)
         self._last_ping = 0.0
 
         # Track last UTC actually downlinked in contact (not the initial stale snapshot)
@@ -106,6 +109,7 @@ class GroundLink:
         self._dump_page_hk: int = 0
         self._dump_page_ev: int = 0
         self._dump_page_max_utc: float = 0.0
+        self.dump_records: int = 0  # records received by the current (or last) paged dump
 
         self._send_ctrl("hello")
         self._last_ping = time.monotonic()
@@ -138,6 +142,19 @@ class GroundLink:
         except OSError:
             pass
         return seq_id
+
+    @property
+    def dumping(self) -> bool:
+        """True while a paged DUMP_STORED transfer is running."""
+        return self._dump_seq_id is not None
+
+    def start_dump(self, since_utc: float = 0.0) -> bool:
+        """Start a paged DUMP_STORED on operator request; False if one is already running."""
+        if self.dumping:
+            return False
+        self.dump_records = 0
+        self._request_dump_page(since_utc, hk_only=False)
+        return True
 
     def _request_dump_page(self, since_utc: float, *, hk_only: bool) -> None:
         self._dump_since_utc = since_utc
@@ -246,6 +263,7 @@ class GroundLink:
                         self._clear_dump()
                     elif prev_contact is None:
                         # AOS: start paged dump from the last UTC actually downlinked in contact
+                        self.dump_records = 0
                         self._request_dump_page(self._last_contact_utc, hk_only=False)
                     updated = True
                 continue
@@ -280,13 +298,16 @@ class GroundLink:
             elif isinstance(pkt, Event):
                 if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
                     self._dump_page_ev += 1
-                ev_key = (pkt.tick, pkt.event_id, pkt.utc_s)
+                ev_key = (pkt.tick, pkt.event_id, pkt.limit, pkt.utc_s)
                 if ev_key not in self._seen_events:
-                    self._seen_events.add(ev_key)
+                    self._seen_events[ev_key] = None
+                    if len(self._seen_events) > _SEEN_EVENTS_MAX:
+                        del self._seen_events[next(iter(self._seen_events))]
                     self.events.append(pkt)
                     updated = True
             elif isinstance(pkt, CommandAck):
                 self.last_ack = pkt
+                self.acks.append(pkt)
                 if (
                     pkt.cmd_id == CMD_DUMP_STORED
                     and pkt.seq_id == self._dump_seq_id
@@ -298,12 +319,14 @@ class GroundLink:
                         # Short page due to UDP drop: retry same page
                         self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
                     elif self._dump_page_hk >= _DUMP_PAGE_SIZE and self.contact_station is not None:
+                        self.dump_records += expected_items
                         # Advance checkpoint for the finished page before requesting the next
                         self._last_contact_utc = max(
                             self._last_contact_utc, self._dump_page_max_utc
                         )
                         self._request_dump_page(self._dump_page_max_utc + 1e-3, hk_only=True)
                     else:
+                        self.dump_records += expected_items
                         self._last_contact_utc = max(
                             self._last_contact_utc, self._dump_page_max_utc
                         )
