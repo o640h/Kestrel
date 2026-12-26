@@ -22,13 +22,13 @@ build-fsw *flags:
 gen-protocol:
     uv run python protocol/generate.py
 
-# Launch Kestrel in LIVE mode (real UTC)
+# Launch world + Rust fsw in LIVE mode (web console arrives in Step 3.5)
 run: build-fsw
-    uv run python -m ground.app --mode live
+    uv run python -m world.run --mode live
 
-# Launch Kestrel in SCENARIO mode (time warp)
+# Launch world + Rust fsw in SCENARIO mode (time warp)
 run-scenario warp="100": build-fsw
-    uv run python -m ground.app --mode scenario --warp {{warp}}
+    uv run python -m world.run --mode scenario --warp {{warp}}
 
 # Lint & format check (Python + Rust)
 check: check-py check-rs

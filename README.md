@@ -9,7 +9,7 @@ runs itself between ground contacts and moves its own orbit to catch the passes 
 
 - **World:** orbital mechanics (two-body + J2), Sun/eclipse, power, and 4-node thermal in Python
 - **Flight Software:** Rust autonomy and housekeeping running in lockstep over UDP
-- **Ground:** Textual terminal console with live `fsw` telemetry and a Natural Earth braille ground track (web console planned for Phase 3)
+- **Ground:** TypeScript/React web ops console (Phase 3.5) connected over CCSDS UDP via `ground/link.py`
 
 Phase 2 (The Bus) complete; Phase 3 (Talking to It) next.
 
@@ -17,7 +17,7 @@ Phase 2 (The Bus) complete; Phase 3 (Talking to It) next.
 world/     orbital mechanics, frames, Sun/eclipse, power, thermal, simulation clock, UDP link
 fsw/       Rust flight software crate (edition 2024, no unsafe, zero heap after startup)
 protocol/  single-file packet schema and Rust/Python code generator
-ground/    Textual terminal console and Natural Earth braille map
+ground/    ground link client (web console in progress for Phase 3.5)
 missions/  mission configuration files (sso.toml)
 tests/     physics, packet, and cross-process UDP verification
 docs/      project plan, progress, commands, maths guide and design views

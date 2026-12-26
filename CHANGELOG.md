@@ -11,6 +11,10 @@
 
 - Paged `DUMP_STORED` into 64-frame chunks with page-completeness retries, checkpointing per completed page, sorted deduplicated telemetry history, and 20 Hz ground link polling so full 512-frame recorder dumps never overflow UDP buffers even at 1000× warp.
 
+### Removed
+
+- Textual terminal UI (`ground/app.py`, `ground/map.py`, `ground/data/`, and `textual` dependency) ahead of building the Phase 3 TypeScript/React web console (`ground/web/`).
+
 ## 25/12/26
 
 ### Added

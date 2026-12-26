@@ -29,16 +29,13 @@ uv add --dev <pkg> # add a dev/test dependency
 ## Running Kestrel
 
 ```bash
-just run                 # LIVE mode (locked to real UTC)
-just run-scenario        # SCENARIO mode at 100x warp (keys 1-4 change warp)
-just run-scenario 1000   # SCENARIO mode at 1000x warp
+just run                 # world + Rust fsw in LIVE mode (real UTC)
+just run-scenario        # world + Rust fsw in SCENARIO mode at 100x warp
+just run-scenario 1000   # world + Rust fsw in SCENARIO mode at 1000x warp
 ```
 
-Or run `world` (+ Rust `fsw`) and `ground` in separate terminals:
+Add `--no-radio-gate` to `world.run` to disable pass contact gating and stream continuously:
 
 ```bash
-uv run python -m world.run --mode scenario --warp 100 --port 9002
-uv run python -m ground.app --world-port 9002
+uv run python -m world.run --mode scenario --warp 100 --port 9002 --no-radio-gate
 ```
-
-Add `--no-radio-gate` to `world.run` to disable pass contact gating and stream continuously.
