@@ -134,9 +134,10 @@ def _format_header(
     warp: int,
     hk: Housekeeping,
     width: int,
+    contact_station: str | None = None,
     stale_s: float | None = None,
 ) -> Text:
-    """Single calm header line: name, mode, sunlit/eclipse on left; UTC on right."""
+    """Single calm header line: name, mode, sunlit/eclipse, contact on left; UTC on right."""
     left = Text()
     left.append(name, style=f"bold {_VALUE}")
     left.append("   ")
@@ -150,9 +151,13 @@ def _format_header(
     else:
         left.append("sunlit", style="#dbe4f0")
 
-    if stale_s is not None and stale_s >= 3.0:
-        left.append(" · ", style=_DIM)
+    left.append(" · ", style=_DIM)
+    if contact_station is not None:
+        left.append(contact_station.lower(), style=_ACCENT)
+    elif stale_s is not None and stale_s >= 3.0:
         left.append(f"stale {int(stale_s)}s", style=_AMBER)
+    else:
+        left.append("no contact", style=_DIM)
 
     utc = datetime.fromtimestamp(hk.utc_s, tz=UTC)
     right_str = utc.strftime("%Y-%m-%d  %H:%M:%S UTC")
@@ -463,6 +468,7 @@ class KestrelApp(App[None]):
                 self._link.warp,
                 hk,
                 map_cols,
+                contact_station=self._link.contact_station,
                 stale_s=self._link.stale_seconds(),
             )
         )

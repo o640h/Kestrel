@@ -52,6 +52,28 @@ impl EventLog {
         }
     }
 
+    /// Copy stored events with 'utc_s >= since_utc_s' in chronological order into 'out'.
+    /// Returns the number of events written.
+    pub fn copy_since(&self, since_utc_s: f64, out: &mut [Event]) -> usize {
+        let start = if self.len == EVENT_LOG_CAP {
+            self.head
+        } else {
+            0
+        };
+        let mut written = 0;
+        for i in 0..self.len {
+            if written >= out.len() {
+                break;
+            }
+            let ev = self.entries[(start + i) % EVENT_LOG_CAP];
+            if ev.utc_s >= since_utc_s {
+                out[written] = ev;
+                written += 1;
+            }
+        }
+        written
+    }
+
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len

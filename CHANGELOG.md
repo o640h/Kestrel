@@ -4,6 +4,7 @@
 
 ### Added
 
+- Zero-heap Rust onboard telemetry recorder (`fsw/src/recorder.rs`), chronological `EventLog` read-back, `Command`/`CommandAck` handler (`PING`, `TIME_SYNC`, `DUMP_STORED`), and radio contact gating in `world/run.py` + `ground/link.py` (packets only flow during station passes, automatic `DUMP_STORED` at AOS, stale indicator outside contact).
 - Ground stations (`world/stations.py`, Svalbard & Punta Arenas in `missions/sso.toml`) with hand-coded WGS84 `geodetic_to_ecef`, ENU elevation/azimuth/range/Doppler, pass prediction verified against `skyfield`, and `+25 W` X-band transmitter power + thermal load during X-band passes.
 
 ## 25/12/26

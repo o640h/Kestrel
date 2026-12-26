@@ -6,7 +6,16 @@ from pathlib import Path
 import pytest
 
 from ground.link import GroundLink
-from protocol.generated.packets import Event, SensorTick, decode_any
+from protocol.generated.packets import (
+    ACK_OK,
+    CMD_DUMP_STORED,
+    CMD_PING,
+    CMD_TIME_SYNC,
+    Command,
+    Event,
+    SensorTick,
+    decode_any,
+)
 from world.link import DEFAULT_FSW_BIN, FswLink
 from world.sim import MissionConfig, Simulation, start_live_session
 
@@ -306,7 +315,9 @@ def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> N
 @pytest.mark.integration
 def test_three_process_world_fsw_ground_ccsds_stream() -> None:
     """Separate world, Rust fsw, and ground processes stream CCSDS telemetry over UDP."""
-    with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=100) as ground:
+    with GroundLink(
+        Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False
+    ) as ground:
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             ground.poll()
@@ -335,6 +346,70 @@ def test_three_process_world_fsw_ground_ccsds_stream() -> None:
         # No duplicate events after switching to LIVE warm-up
         ev_keys = [(ev.tick, ev.event_id, ev.utc_s) for ev in ground.events]
         assert len(ev_keys) == len(set(ev_keys))
+
+
+@pytest.mark.integration
+def test_radio_gating_blocks_outside_contact_and_dumps_at_aos() -> None:
+    """Packets only flow during station passes, and AOS triggers DUMP_STORED + commands."""
+    # Start scenario at launch (equator = out of contact) at 1000x warp so Svalbard AOS arrives fast
+    with GroundLink(
+        Path("missions/sso.toml"), mode="scenario", warp=1000, radio_gated=True
+    ) as ground:
+        # Wait for initial last-known snapshot (out of contact)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if ground.last_hk is not None:
+                break
+            time.sleep(0.05)
+        assert ground.last_hk is not None
+        assert ground.contact_station is None
+
+        # Wait until Kestrel reaches Svalbard AOS (~20 mins sim time = ~1.2 s at 1000x)
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if ground.contact_station is not None and ground.last_ack is not None:
+                break
+            time.sleep(0.05)
+
+        assert ground.contact_station is not None
+        assert ground.last_ack is not None
+        assert ground.last_ack.cmd_id == CMD_DUMP_STORED
+        assert ground.last_ack.status == ACK_OK
+        assert len(ground.history) >= 5
+
+        # Send PING while in contact and verify ACK_OK
+        ping_seq = ground.send_command(CMD_PING)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if ground.last_ack is not None and ground.last_ack.seq_id == ping_seq:
+                break
+            time.sleep(0.05)
+        assert ground.last_ack is not None
+        assert ground.last_ack.seq_id == ping_seq
+        assert ground.last_ack.status == ACK_OK
+
+
+@pytest.mark.integration
+def test_fsw_command_and_dump_stored_over_udp() -> None:
+    """Direct FswLink.send_command round-trips PING, TIME_SYNC, and DUMP_STORED."""
+    with FswLink(epoch_s=1_000.0) as link:
+        for tick in range(61):
+            link.step(_sample_sensor(tick, sun_visible=1, array_power_w=300.0))
+
+        ack_sync, _, _ = link.send_command(
+            Command(seq_id=1, cmd_id=CMD_TIME_SYNC, arg_u64=0, arg_f64=1_060.010)
+        )
+        assert ack_sync.status == ACK_OK
+        assert abs(ack_sync.value - 10.0) < 1e-3
+
+        ack_dump, dumped_hk, _ = link.send_command(
+            Command(seq_id=2, cmd_id=CMD_DUMP_STORED, arg_u64=0, arg_f64=1_000.0)
+        )
+        assert ack_dump.status == ACK_OK
+        assert [h.tick for h in dumped_hk] == [0, 30, 60]
 
 
 @pytest.mark.integration

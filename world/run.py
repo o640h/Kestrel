@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from protocol.generated.packets import Command, decode_any
 from world.link import FswLink
 from world.sim import MissionConfig, RunMode, Simulation, start_live_session
 
@@ -33,11 +34,12 @@ def run_world(
     warp: int = 1,
     port: int = 9002,
     idle_timeout_s: float = 0.0,
+    radio_gated: bool = True,
 ) -> None:
     """Run world + Rust fsw and serve CCSDS telemetry over loopback UDP to ground.
 
-    If idle_timeout_s > 0, exits cleanly if no heartbeat/control arrives from ground
-    within that window (used when ground spawned world so killing ground cleans up).
+    When radio_gated is True, live telemetry and telecommands only cross between fsw
+    and ground while Kestrel is in S-band contact with a ground station.
     """
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", port))
@@ -61,8 +63,17 @@ def run_world(
     session_id = int(time.time_ns() & 0xFFFF_FFFF)
     seq_hk = 0
     seq_ev = 0
+    seq_ack = 0
     step_accum = 0.0
     last_loop = time.monotonic()
+
+    def _contact_token() -> str:
+        if not radio_gated:
+            return sim.contact.station.replace(" ", "_") if sim.contact else "Direct"
+        return sim.contact.station.replace(" ", "_") if sim.contact else "none"
+
+    def _in_contact() -> bool:
+        return (not radio_gated) or (sim.contact is not None)
 
     def _send_packet(raw: bytes) -> None:
         if ground_addr is None:
@@ -73,23 +84,27 @@ def run_world(
             pass
 
     def _send_status() -> None:
-        _send_packet(f"STATUS {session_id} {mode} {warp}".encode("ascii"))
+        _send_packet(f"STATUS {session_id} {mode} {warp} {_contact_token()}".encode("ascii"))
 
     def _send_snapshot() -> None:
         nonlocal seq_hk, seq_ev
         _send_status()
+        # Open ground on last-known telemetry (marked stale if currently out of contact)
         if sim.last_hk is not None:
             _send_packet(sim.last_hk.encode(seq=seq_hk))
             seq_hk = (seq_hk + 1) & 0x3FFF
-        for ev in sim.events:
-            _send_packet(ev.encode(seq=seq_ev))
-            seq_ev = (seq_ev + 1) & 0x3FFF
+        if _in_contact():
+            for ev in sim.events:
+                _send_packet(ev.encode(seq=seq_ev))
+                seq_ev = (seq_ev + 1) & 0x3FFF
+
+    prev_contact_token = _contact_token()
 
     try:
         while not stop:
             now_mono = time.monotonic()
 
-            # 1. Drain any control messages or uplink commands from ground
+            # 1. Drain control messages and CCSDS telecommands from ground
             while True:
                 try:
                     raw, addr = sock.recvfrom(1024)
@@ -117,11 +132,32 @@ def run_world(
                         session_id = (session_id + 1) & 0xFFFF_FFFF
                         fsw.close()
                         sim, fsw = _start_session(config, mode)
+                        prev_contact_token = _contact_token()
                         step_accum = 0.0
                         _send_snapshot()
                     elif cmd == "quit":
                         stop = True
                         break
+                    continue
+
+                # CCSDS telecommand uplink: only reaches fsw while in ground-station contact
+                if not _in_contact():
+                    continue
+                try:
+                    pkt = decode_any(raw)
+                except ValueError:
+                    continue
+                if isinstance(pkt, Command):
+                    ground_addr = addr
+                    ack, dumped_hk, dumped_ev = fsw.send_command(pkt)
+                    for hk_item in dumped_hk:
+                        _send_packet(hk_item.encode(seq=seq_hk))
+                        seq_hk = (seq_hk + 1) & 0x3FFF
+                    for ev_item in dumped_ev:
+                        _send_packet(ev_item.encode(seq=seq_ev))
+                        seq_ev = (seq_ev + 1) & 0x3FFF
+                    _send_packet(ack.encode(seq=seq_ack))
+                    seq_ack = (seq_ack + 1) & 0x3FFF
 
             if stop:
                 break
@@ -142,13 +178,18 @@ def run_world(
             if steps > 0:
                 prev_tick = sim.tick
                 sim.step(steps)
-                for ev in sim.events:
-                    if ev.tick > prev_tick:
-                        _send_packet(ev.encode(seq=seq_ev))
-                        seq_ev = (seq_ev + 1) & 0x3FFF
-                if sim.last_hk is not None:
-                    _send_packet(sim.last_hk.encode(seq=seq_hk))
-                    seq_hk = (seq_hk + 1) & 0x3FFF
+                cur_token = _contact_token()
+                if cur_token != prev_contact_token:
+                    prev_contact_token = cur_token
+                    _send_status()
+                if _in_contact():
+                    for ev in sim.events:
+                        if ev.tick > prev_tick:
+                            _send_packet(ev.encode(seq=seq_ev))
+                            seq_ev = (seq_ev + 1) & 0x3FFF
+                    if sim.last_hk is not None:
+                        _send_packet(sim.last_hk.encode(seq=seq_hk))
+                        seq_hk = (seq_hk + 1) & 0x3FFF
 
             time.sleep(1.0 / TICK_LOOP_HZ)
     finally:
@@ -167,6 +208,11 @@ def main() -> None:
         default=0.0,
         help="Exit after N seconds without ground heartbeat (0 = disabled)",
     )
+    parser.add_argument(
+        "--no-radio-gate",
+        action="store_true",
+        help="Disable pass contact gating (stream telemetry continuously)",
+    )
     parser.add_argument("--mission", type=Path, default=DEFAULT_MISSION)
     args = parser.parse_args()
 
@@ -177,6 +223,7 @@ def main() -> None:
         warp=args.warp,
         port=args.port,
         idle_timeout_s=args.idle_timeout,
+        radio_gated=not args.no_radio_gate,
     )
 
 

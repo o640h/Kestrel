@@ -1,4 +1,4 @@
-"""UDP client for ground: receives CCSDS telemetry from the separate world process."""
+"""UDP client for ground: receives CCSDS telemetry and uplinks telecommands."""
 
 import socket
 import subprocess
@@ -8,7 +8,15 @@ from collections import deque
 from pathlib import Path
 from typing import Literal, Self
 
-from protocol.generated.packets import CommandAck, Event, Housekeeping, decode_any, decode_seq
+from protocol.generated.packets import (
+    CMD_DUMP_STORED,
+    Command,
+    CommandAck,
+    Event,
+    Housekeeping,
+    decode_any,
+    decode_seq,
+)
 
 type RunMode = Literal["live", "scenario"]
 
@@ -26,25 +34,29 @@ class GroundLink:
         mode: RunMode = "live",
         warp: int = 1,
         world_port: int | None = None,
+        radio_gated: bool = True,
     ) -> None:
         self._proc: subprocess.Popen[str] | None = None
         if world_port is None:
+            cmd = [
+                sys.executable,
+                "-m",
+                "world.run",
+                "--mission",
+                str(mission_path),
+                "--mode",
+                mode,
+                "--warp",
+                str(warp),
+                "--port",
+                "0",
+                "--idle-timeout",
+                str(_CHILD_IDLE_TIMEOUT_S),
+            ]
+            if not radio_gated:
+                cmd.append("--no-radio-gate")
             self._proc = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-m",
-                    "world.run",
-                    "--mission",
-                    str(mission_path),
-                    "--mode",
-                    mode,
-                    "--warp",
-                    str(warp),
-                    "--port",
-                    "0",
-                    "--idle-timeout",
-                    str(_CHILD_IDLE_TIMEOUT_S),
-                ],
+                cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -65,14 +77,18 @@ class GroundLink:
 
         self.mode: RunMode = mode
         self.warp: int = 1 if mode == "live" else warp
+        self.contact_station: str | None = None
         self.last_hk: Housekeeping | None = None
         self.last_hk_seq: int | None = None
         self.last_rx_mono: float | None = None
         self.lost_frames: int = 0
-        self.events: deque[Event] = deque(maxlen=64)
+        self.history: deque[Housekeeping] = deque(maxlen=1024)
+        self.events: deque[Event] = deque(maxlen=128)
         self._seen_events: set[tuple[int, int, float]] = set()
         self._session_id: int | None = None
         self._awaiting_session: bool = False
+        self._next_cmd_seq_id: int = 1
+        self._cmd_ccsds_seq: int = 0
         self.last_ack: CommandAck | None = None
         self._last_ping = 0.0
 
@@ -85,6 +101,18 @@ class GroundLink:
         except OSError:
             pass
 
+    def send_command(self, cmd_id: int, arg_u64: int = 0, arg_f64: float = 0.0) -> int:
+        """Uplink a CCSDS Command packet to fsw (only delivered while in station contact)."""
+        seq_id = self._next_cmd_seq_id
+        self._next_cmd_seq_id += 1
+        pkt = Command(seq_id=seq_id, cmd_id=cmd_id, arg_u64=arg_u64, arg_f64=arg_f64)
+        try:
+            self._sock.send(pkt.encode(seq=self._cmd_ccsds_seq))
+            self._cmd_ccsds_seq = (self._cmd_ccsds_seq + 1) & 0x3FFF
+        except OSError:
+            pass
+        return seq_id
+
     def set_warp(self, warp: int) -> None:
         self.warp = warp
         self._send_ctrl(f"warp {warp}")
@@ -92,7 +120,9 @@ class GroundLink:
     def set_mode(self, mode: RunMode) -> None:
         self.mode = mode
         self.warp = 1 if mode == "live" else 100
+        self.contact_station = None
         self.last_hk = None
+        self.history.clear()
         self.events.clear()
         self._seen_events.clear()
         self._awaiting_session = True
@@ -141,16 +171,27 @@ class GroundLink:
                         warp_val = max(1, int(parts[3]))
                     except ValueError:
                         continue
+                    prev_contact = self.contact_station
                     if self._session_id is not None and sid != self._session_id:
                         self.last_hk = None
                         self.last_hk_seq = None
+                        self.history.clear()
                         self.events.clear()
                         self._seen_events.clear()
+                        prev_contact = None
                     if self._awaiting_session and sid != self._session_id:
                         self._awaiting_session = False
                     self._session_id = sid
                     self.mode = "live" if parts[2] == "live" else "scenario"
                     self.warp = warp_val
+                    raw_contact = parts[4] if len(parts) >= 5 else "none"
+                    self.contact_station = (
+                        None if raw_contact == "none" else raw_contact.replace("_", " ")
+                    )
+                    # On AOS transition, automatically request DUMP_STORED to fill the gap
+                    if prev_contact is None and self.contact_station is not None:
+                        since_utc = self.last_hk.utc_s if self.last_hk is not None else 0.0
+                        self.send_command(CMD_DUMP_STORED, arg_f64=since_utc)
                     updated = True
                 continue
             if self._awaiting_session:
@@ -166,8 +207,11 @@ class GroundLink:
                     if seq != expected:
                         self.lost_frames += (seq - expected) & 0x3FFF
                 self.last_hk_seq = seq
-                self.last_hk = pkt
-                self.last_rx_mono = now
+                self.history.append(pkt)
+                # DUMP_STORED sends older frames first; never rewind last_hk backwards
+                if self.last_hk is None or pkt.tick >= self.last_hk.tick:
+                    self.last_hk = pkt
+                    self.last_rx_mono = now
                 updated = True
             elif isinstance(pkt, Event):
                 ev_key = (pkt.tick, pkt.event_id, pkt.utc_s)

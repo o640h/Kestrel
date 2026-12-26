@@ -5,7 +5,9 @@ use std::process;
 use std::time::Duration;
 
 use kestrel_fsw::bus::FlightSoftware;
-use kestrel_fsw::packets::SensorTick;
+use kestrel_fsw::events::{EMPTY_EVENT, EVENT_LOG_CAP};
+use kestrel_fsw::packets::{Command, SensorTick};
+use kestrel_fsw::recorder::{EMPTY_HK, RECORDER_CAP};
 
 struct Config {
     port: u16,
@@ -89,9 +91,13 @@ fn main() -> io::Result<()> {
 
     let mut fsw = FlightSoftware::new(cfg.epoch_s, cfg.start_orbit);
     let mut buf = [0u8; 512];
+    // Fixed-size scratch buffers allocated once before the loop (zero heap after startup)
+    let mut dump_hk = [EMPTY_HK; RECORDER_CAP];
+    let mut dump_ev = [EMPTY_EVENT; EVENT_LOG_CAP];
     let mut seq_hk: u16 = 0;
     let mut seq_event: u16 = 0;
     let mut seq_cmd: u16 = 0;
+    let mut seq_ack: u16 = 0;
 
     loop {
         let (n, src) = match socket.recv_from(&mut buf) {
@@ -108,23 +114,33 @@ fn main() -> io::Result<()> {
             Err(err) => return Err(err),
         };
 
-        let Some(sensor) = SensorTick::decode(&buf[..n]) else {
-            continue;
-        };
+        if let Some(sensor) = SensorTick::decode(&buf[..n]) {
+            let Some(out) = fsw.step(sensor) else {
+                continue;
+            };
 
-        let Some(out) = fsw.step(sensor) else {
-            continue;
-        };
-
-        // Send Housekeeping first, then any Events, then ActuatorCmd last ("tick finished")
-        socket.send_to(&out.hk.encode_with_seq(seq_hk), src)?;
-        seq_hk = (seq_hk + 1) & 0x3FFF;
-        for ev in out.events.as_slice() {
-            socket.send_to(&ev.encode_with_seq(seq_event), src)?;
-            seq_event = (seq_event + 1) & 0x3FFF;
+            // Send Housekeeping first, then any Events, then ActuatorCmd last ("tick finished")
+            socket.send_to(&out.hk.encode_with_seq(seq_hk), src)?;
+            seq_hk = (seq_hk + 1) & 0x3FFF;
+            for ev in out.events.as_slice() {
+                socket.send_to(&ev.encode_with_seq(seq_event), src)?;
+                seq_event = (seq_event + 1) & 0x3FFF;
+            }
+            socket.send_to(&out.cmd.encode_with_seq(seq_cmd), src)?;
+            seq_cmd = (seq_cmd + 1) & 0x3FFF;
+        } else if let Some(tc) = Command::decode(&buf[..n]) {
+            let (ack, n_hk, n_ev) = fsw.handle_command(tc, &mut dump_hk, &mut dump_ev);
+            for hk in &dump_hk[..n_hk] {
+                socket.send_to(&hk.encode_with_seq(seq_hk), src)?;
+                seq_hk = (seq_hk + 1) & 0x3FFF;
+            }
+            for ev in &dump_ev[..n_ev] {
+                socket.send_to(&ev.encode_with_seq(seq_event), src)?;
+                seq_event = (seq_event + 1) & 0x3FFF;
+            }
+            socket.send_to(&ack.encode_with_seq(seq_ack), src)?;
+            seq_ack = (seq_ack + 1) & 0x3FFF;
         }
-        socket.send_to(&out.cmd.encode_with_seq(seq_cmd), src)?;
-        seq_cmd = (seq_cmd + 1) & 0x3FFF;
     }
 
     Ok(())

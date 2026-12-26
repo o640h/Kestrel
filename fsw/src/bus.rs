@@ -5,7 +5,11 @@ use crate::events::{
 };
 use crate::limits::{LimitMonitor, RED_MASK, YELLOW_MASK};
 use crate::orbit::OrbitTracker;
-use crate::packets::{ActuatorCmd, Housekeeping, SensorTick};
+use crate::packets::{
+    ACK_OK, ACK_UNKNOWN, ActuatorCmd, CMD_DUMP_STORED, CMD_PING, CMD_TIME_SYNC, Command,
+    CommandAck, Event, Housekeeping, SensorTick,
+};
+use crate::recorder::TelemetryRecorder;
 use crate::thermal::HeaterController;
 
 /// Everything fsw emits for one tick (fixed-size, Copy, zero heap allocation).
@@ -25,6 +29,7 @@ pub struct FlightSoftware {
     heaters: HeaterController,
     limits: LimitMonitor,
     event_log: EventLog,
+    recorder: TelemetryRecorder,
     last_reply: Option<(u64, StepOutput)>,
 }
 
@@ -39,6 +44,7 @@ impl FlightSoftware {
             heaters: HeaterController::new(),
             limits: LimitMonitor::new(),
             event_log: EventLog::new(),
+            recorder: TelemetryRecorder::new(),
             last_reply: None,
         }
     }
@@ -51,6 +57,71 @@ impl FlightSoftware {
     #[must_use]
     pub fn event_log_len(&self) -> usize {
         self.event_log.len()
+    }
+
+    #[must_use]
+    pub const fn recorder_len(&self) -> usize {
+        self.recorder.len()
+    }
+
+    /// Execute one uplinked telecommand (zero heap: caller supplies stack buffers).
+    /// Returns (CommandAck, dumped_hk_count, dumped_event_count).
+    pub fn handle_command(
+        &self,
+        cmd: Command,
+        hk_out: &mut [Housekeeping],
+        ev_out: &mut [Event],
+    ) -> (CommandAck, usize, usize) {
+        match cmd.cmd_id {
+            CMD_PING => (
+                CommandAck {
+                    seq_id: cmd.seq_id,
+                    cmd_id: cmd.cmd_id,
+                    status: ACK_OK,
+                    value: 0.0,
+                },
+                0,
+                0,
+            ),
+            CMD_TIME_SYNC => {
+                let last_utc = self.last_reply.map_or(0.0, |(_, out)| out.hk.utc_s);
+                let offset_ms = (cmd.arg_f64 - last_utc) * 1_000.0;
+                (
+                    CommandAck {
+                        seq_id: cmd.seq_id,
+                        cmd_id: cmd.cmd_id,
+                        status: ACK_OK,
+                        value: offset_ms,
+                    },
+                    0,
+                    0,
+                )
+            }
+            CMD_DUMP_STORED => {
+                let n_hk = self.recorder.copy_since(cmd.arg_f64, hk_out);
+                let n_ev = self.event_log.copy_since(cmd.arg_f64, ev_out);
+                (
+                    CommandAck {
+                        seq_id: cmd.seq_id,
+                        cmd_id: cmd.cmd_id,
+                        status: ACK_OK,
+                        value: (n_hk + n_ev) as f64,
+                    },
+                    n_hk,
+                    n_ev,
+                )
+            }
+            _ => (
+                CommandAck {
+                    seq_id: cmd.seq_id,
+                    cmd_id: cmd.cmd_id,
+                    status: ACK_UNKNOWN,
+                    value: 0.0,
+                },
+                0,
+                0,
+            ),
+        }
     }
 
     /// Handle one SensorTick in lockstep.
@@ -164,6 +235,7 @@ impl FlightSoftware {
             event_count: u8::try_from(events.len()).unwrap_or(u8::MAX),
         };
 
+        self.recorder.record(hk);
         let out = StepOutput { hk, cmd, events };
         self.last_reply = Some((sensor.tick, out));
         Some(out)
@@ -417,5 +489,79 @@ mod tests {
             let _ = fsw.step(sample_sensor(tick, sun_visible, 100.0));
         }
         assert_eq!(fsw.event_log_len(), crate::events::EVENT_LOG_CAP);
+    }
+
+    #[test]
+    fn recorder_stores_on_stride_and_dump_stored_returns_chronological_data() {
+        let mut fsw = FlightSoftware::new(1_000.0, 1);
+        for tick in 0..=90 {
+            let sun_visible = u8::from(tick < 45);
+            let _ = fsw.step(sample_sensor(tick, sun_visible, 200.0));
+        }
+        // Ticks 0, 30, 60, 90 recorded on 30 s stride
+        assert_eq!(fsw.recorder_len(), 4);
+
+        let mut hk_buf = [crate::recorder::EMPTY_HK; 16];
+        let mut ev_buf = [crate::events::EMPTY_EVENT; 16];
+        let dump = Command {
+            seq_id: 5,
+            cmd_id: CMD_DUMP_STORED,
+            arg_u64: 0,
+            arg_f64: 1_030.0, // ticks >= 30 -> 30, 60, 90 (3 frames) + eclipse event at tick 45
+        };
+        let (ack, n_hk, n_ev) = fsw.handle_command(dump, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack.status, ACK_OK);
+        assert_eq!(n_hk, 3);
+        assert_eq!(hk_buf[0].tick, 30);
+        assert_eq!(hk_buf[1].tick, 60);
+        assert_eq!(hk_buf[2].tick, 90);
+        assert_eq!(n_ev, 1);
+        assert_eq!(ev_buf[0].event_id, EVENT_ECLIPSE_ENTER);
+    }
+
+    #[test]
+    fn ping_time_sync_and_unknown_commands_return_proper_acks() {
+        let mut fsw = FlightSoftware::new(1_000.0, 1);
+        let _ = fsw.step(sample_sensor(10, 1, 200.0)); // utc_s = 1010.0
+
+        let mut hk_buf = [crate::recorder::EMPTY_HK; 4];
+        let mut ev_buf = [crate::events::EMPTY_EVENT; 4];
+
+        let (ack_ping, _, _) = fsw.handle_command(
+            Command {
+                seq_id: 1,
+                cmd_id: CMD_PING,
+                arg_u64: 0,
+                arg_f64: 0.0,
+            },
+            &mut hk_buf,
+            &mut ev_buf,
+        );
+        assert_eq!(ack_ping.status, ACK_OK);
+
+        let (ack_sync, _, _) = fsw.handle_command(
+            Command {
+                seq_id: 2,
+                cmd_id: CMD_TIME_SYNC,
+                arg_u64: 0,
+                arg_f64: 1_010.005, // +5 ms ahead
+            },
+            &mut hk_buf,
+            &mut ev_buf,
+        );
+        assert_eq!(ack_sync.status, ACK_OK);
+        assert!((ack_sync.value - 5.0).abs() < 1e-6);
+
+        let (ack_unk, _, _) = fsw.handle_command(
+            Command {
+                seq_id: 3,
+                cmd_id: 999,
+                arg_u64: 0,
+                arg_f64: 0.0,
+            },
+            &mut hk_buf,
+            &mut ev_buf,
+        );
+        assert_eq!(ack_unk.status, ACK_UNKNOWN);
     }
 }

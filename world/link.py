@@ -7,6 +7,8 @@ from typing import Self
 
 from protocol.generated.packets import (
     ActuatorCmd,
+    Command,
+    CommandAck,
     Event,
     Housekeeping,
     SensorTick,
@@ -61,6 +63,7 @@ class FswLink:
         self._sock.connect(self._addr)  # accept packets only from our fsw peer
         self._sock.settimeout(timeout_s)
         self._sensor_seq = 0
+        self._cmd_seq = 0
         self.last_hk_seq: int | None = None
         self.last_events: list[Event] = []
 
@@ -105,6 +108,40 @@ class FswLink:
 
         raise TimeoutError(
             f"fsw did not reply to tick {sensor.tick} after {self._max_retries} tries"
+        )
+
+    def send_command(self, cmd: Command) -> tuple[CommandAck, list[Housekeeping], list[Event]]:
+        """Send a CCSDS Command to fsw & collect any dumped frames/events until CommandAck."""
+        payload = cmd.encode(seq=self._cmd_seq)
+        self._cmd_seq = (self._cmd_seq + 1) & 0x3FFF
+
+        for _ in range(self._max_retries):
+            dumped_hk: list[Housekeeping] = []
+            dumped_ev: list[Event] = []
+            self._sock.send(payload)
+            try:
+                while True:
+                    raw = self._sock.recv(512)
+                    try:
+                        pkt = decode_any(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(pkt, Housekeeping):
+                        dumped_hk.append(pkt)
+                    elif isinstance(pkt, Event):
+                        dumped_ev.append(pkt)
+                    elif isinstance(pkt, CommandAck) and pkt.seq_id == cmd.seq_id:
+                        return (pkt, dumped_hk, dumped_ev)
+            except TimeoutError, ConnectionRefusedError:
+                if self._proc.poll() is not None:
+                    err = self._proc.stderr.read() if self._proc.stderr else ""
+                    raise RuntimeError(
+                        f"fsw exited unexpectedly (code {self._proc.returncode}): {err}"
+                    ) from None
+                continue
+
+        raise TimeoutError(
+            f"fsw did not acknowledge command seq={cmd.seq_id} after {self._max_retries} tries"
         )
 
     def close(self) -> None:
