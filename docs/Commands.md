@@ -33,3 +33,10 @@ just run                 # LIVE mode (locked to real UTC)
 just run-scenario        # SCENARIO mode at 100x warp (keys 1-4 change warp)
 just run-scenario 1000   # SCENARIO mode at 1000x warp
 ```
+
+Or run `world` (+ Rust `fsw`) and `ground` in separate terminals:
+
+```bash
+uv run python -m world.run --mode scenario --warp 100 --port 9002
+uv run python -m ground.app --world-port 9002
+```

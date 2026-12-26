@@ -11,15 +11,15 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 ## Phase 3: Talking to It
 
 - [x] CCSDS Space Packet headers on the generated packets, ECI state vector in telemetry, `event_count` resend check, `Command`/`CommandAck` packets, & generated event/limit constants
-- [~] Split `ground` out from `world` into its own process (map now reads `Housekeeping` instead of `sim.state`; next: separate processes)
-- [ ] Ground stations (Svalbard, Punta Arenas), AOS/LOS contact window, pass schedule, and X-band transmitter power load during passes
+- [x] Split `ground` out from `world` into its own process (`world/run.py` ↔ `fsw` ↔ `ground/link.py` over CCSDS UDP)
+- [~] Ground stations (Svalbard, Punta Arenas), AOS/LOS contact window, pass schedule, and X-band transmitter power load during passes
 - [ ] Onboard recorder & `EventLog` read-back, `DUMP_STORED` gap-filling (keyed by `tick`/`utc_s`, keeping CCSDS seq gaps for Lost Frames only), commands with acknowledgements
 - [ ] Thin TypeScript/React web console (`ground/web/`): build the full responsive design layout (all panels, 3D globe, sparklines with dump gaps, pass table, event log, command console) from the start; wire live telemetry/commands as each phase lands, and display honest `—` / unmodelled placeholders for later-phase panels (propulsion, attitude) rather than fake data
 - [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Split `ground` out from `world` into its own process over loopback UDP (Step 3.2), then build ground stations & pass geometry (`world/stations.py`).
+- Build ground stations & pass geometry (`world/stations.py`: Svalbard & Punta Arenas, ECEF → ENU → elevation/azimuth/range/Doppler, verified against `skyfield`) + X-band TX power load.
 
 ## Notes for later
 

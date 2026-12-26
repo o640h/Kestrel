@@ -1,0 +1,202 @@
+"""UDP client for ground: receives CCSDS telemetry from the separate world process."""
+
+import socket
+import subprocess
+import sys
+import time
+from collections import deque
+from pathlib import Path
+from typing import Literal, Self
+
+from protocol.generated.packets import CommandAck, Event, Housekeeping, decode_any, decode_seq
+
+type RunMode = Literal["live", "scenario"]
+
+_HEARTBEAT_INTERVAL_S = 1.0
+_HELLO_RETRY_S = 0.5
+_CHILD_IDLE_TIMEOUT_S = 5.0
+
+
+class GroundLink:
+    """Connects ground to a running world process (or spawns one as a separate process)."""
+
+    def __init__(
+        self,
+        mission_path: Path,
+        mode: RunMode = "live",
+        warp: int = 1,
+        world_port: int | None = None,
+    ) -> None:
+        self._proc: subprocess.Popen[str] | None = None
+        if world_port is None:
+            self._proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "world.run",
+                    "--mission",
+                    str(mission_path),
+                    "--mode",
+                    mode,
+                    "--warp",
+                    str(warp),
+                    "--port",
+                    "0",
+                    "--idle-timeout",
+                    str(_CHILD_IDLE_TIMEOUT_S),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert self._proc.stdout is not None
+            ready = self._proc.stdout.readline().strip()
+            if not ready.startswith("READY "):
+                err = self._proc.stderr.read() if self._proc.stderr else ""
+                self.close()
+                raise RuntimeError(f"world process failed to start: {ready!r} {err}")
+            self.port = int(ready.split()[1])
+        else:
+            self.port = world_port
+
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sock.connect(("127.0.0.1", self.port))
+        self._sock.setblocking(False)
+
+        self.mode: RunMode = mode
+        self.warp: int = 1 if mode == "live" else warp
+        self.last_hk: Housekeeping | None = None
+        self.last_hk_seq: int | None = None
+        self.last_rx_mono: float | None = None
+        self.lost_frames: int = 0
+        self.events: deque[Event] = deque(maxlen=64)
+        self._seen_events: set[tuple[int, int, float]] = set()
+        self._session_id: int | None = None
+        self._awaiting_session: bool = False
+        self.last_ack: CommandAck | None = None
+        self._last_ping = 0.0
+
+        self._send_ctrl("hello")
+        self._last_ping = time.monotonic()
+
+    def _send_ctrl(self, msg: str) -> None:
+        try:
+            self._sock.send(f"CTRL {msg}".encode("ascii"))
+        except OSError:
+            pass
+
+    def set_warp(self, warp: int) -> None:
+        self.warp = warp
+        self._send_ctrl(f"warp {warp}")
+
+    def set_mode(self, mode: RunMode) -> None:
+        self.mode = mode
+        self.warp = 1 if mode == "live" else 100
+        self.last_hk = None
+        self.events.clear()
+        self._seen_events.clear()
+        self._awaiting_session = True
+        self._send_ctrl(f"mode {mode}")
+
+    def stale_seconds(self) -> float | None:
+        """Seconds since the last Housekeeping packet arrived (None if never received)."""
+        if self.last_rx_mono is None:
+            return None
+        return max(0.0, time.monotonic() - self.last_rx_mono)
+
+    def poll(self) -> bool:
+        """Drain queued CCSDS packets from world; returns True if anything arrived.
+
+        Raises RuntimeError if a spawned world subprocess has exited unexpectedly.
+        """
+        if self._proc is not None and self._proc.poll() is not None:
+            err = self._proc.stderr.read() if self._proc.stderr else ""
+            raise RuntimeError(
+                f"world process exited unexpectedly (code {self._proc.returncode}): {err}"
+            )
+
+        now = time.monotonic()
+        if (
+            self.last_hk is None
+            and not self._awaiting_session
+            and (now - self._last_ping) >= _HELLO_RETRY_S
+        ):
+            self._send_ctrl("hello")
+            self._last_ping = now
+        elif (now - self._last_ping) >= _HEARTBEAT_INTERVAL_S:
+            self._send_ctrl("ping")
+            self._last_ping = now
+
+        updated = False
+        while True:
+            try:
+                raw = self._sock.recv(1024)
+            except BlockingIOError, ConnectionRefusedError:
+                break
+            if raw.startswith(b"STATUS "):
+                parts = raw.decode("ascii", errors="ignore").split()
+                if len(parts) >= 4 and parts[2] in ("live", "scenario"):
+                    try:
+                        sid = int(parts[1])
+                        warp_val = max(1, int(parts[3]))
+                    except ValueError:
+                        continue
+                    if self._session_id is not None and sid != self._session_id:
+                        self.last_hk = None
+                        self.last_hk_seq = None
+                        self.events.clear()
+                        self._seen_events.clear()
+                    if self._awaiting_session and sid != self._session_id:
+                        self._awaiting_session = False
+                    self._session_id = sid
+                    self.mode = "live" if parts[2] == "live" else "scenario"
+                    self.warp = warp_val
+                    updated = True
+                continue
+            if self._awaiting_session:
+                continue  # discard in-flight packets from the previous session
+            try:
+                pkt = decode_any(raw)
+            except ValueError:
+                continue
+            if isinstance(pkt, Housekeeping):
+                seq = decode_seq(raw)
+                if self.last_hk_seq is not None:
+                    expected = (self.last_hk_seq + 1) & 0x3FFF
+                    if seq != expected:
+                        self.lost_frames += (seq - expected) & 0x3FFF
+                self.last_hk_seq = seq
+                self.last_hk = pkt
+                self.last_rx_mono = now
+                updated = True
+            elif isinstance(pkt, Event):
+                ev_key = (pkt.tick, pkt.event_id, pkt.utc_s)
+                if ev_key not in self._seen_events:
+                    self._seen_events.add(ev_key)
+                    self.events.append(pkt)
+                    updated = True
+            elif isinstance(pkt, CommandAck):
+                self.last_ack = pkt
+                updated = True
+        return updated
+
+    def close(self) -> None:
+        if hasattr(self, "_sock"):
+            if self._proc is not None:
+                self._send_ctrl("quit")
+            self._sock.close()
+        if self._proc is not None and self._proc.poll() is None:
+            try:
+                self._proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                self._proc.terminate()
+                try:
+                    self._proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    self._proc.kill()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()

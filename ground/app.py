@@ -1,6 +1,7 @@
 """Phase 1 Textual dashboard for Kestrel: quiet columns and braille ground track."""
 
 import argparse
+import tomllib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.widgets import Static
 
+from ground.link import GroundLink, RunMode
 from ground.map import map_size, render_ground_track
 from protocol.generated.packets import (
     EVENT_BAT_HEATER_OFF,
@@ -33,9 +35,7 @@ from protocol.generated.packets import (
     Event,
     Housekeeping,
 )
-from world.link import FswLink
 from world.orbit import State
-from world.sim import MissionConfig, RunMode, Simulation, start_live_session
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 DISPLAY_HZ = 4.0
@@ -128,7 +128,14 @@ def _format_met(seconds: float) -> str:
     return f"{days}d {hours:02d}:{mins:02d}:{secs:02d}"
 
 
-def _format_header(name: str, mode: RunMode, warp: int, hk: Housekeeping, width: int) -> Text:
+def _format_header(
+    name: str,
+    mode: RunMode,
+    warp: int,
+    hk: Housekeeping,
+    width: int,
+    stale_s: float | None = None,
+) -> Text:
     """Single calm header line: name, mode, sunlit/eclipse on left; UTC on right."""
     left = Text()
     left.append(name, style=f"bold {_VALUE}")
@@ -142,6 +149,10 @@ def _format_header(name: str, mode: RunMode, warp: int, hk: Housekeeping, width:
         left.append("eclipse", style=_AMBER)
     else:
         left.append("sunlit", style="#dbe4f0")
+
+    if stale_s is not None and stale_s >= 3.0:
+        left.append(" · ", style=_DIM)
+        left.append(f"stale {int(stale_s)}s", style=_AMBER)
 
     utc = datetime.fromtimestamp(hk.utc_s, tz=UTC)
     right_str = utc.strftime("%Y-%m-%d  %H:%M:%S UTC")
@@ -371,28 +382,23 @@ class KestrelApp(App[None]):
 
     def __init__(
         self,
-        config: MissionConfig,
+        mission_path: Path = DEFAULT_MISSION,
         mode: RunMode = "live",
         warp: int = 1,
+        world_port: int | None = None,
     ) -> None:
         super().__init__(ansi_color=True)
-        self.config = config
+        with mission_path.open("rb") as f:
+            self.mission_name = str(tomllib.load(f)["name"])
         self.mode: RunMode = mode
         self.warp = 1 if mode == "live" else warp
-        self.sim, self._fsw = self._init_session(mode)
-        self._step_accum = 0.0
-        self._shown_map: Text | None = None
-
-    def _init_session(self, mode: RunMode) -> tuple[Simulation, FswLink]:
-        if mode == "live":
-            return start_live_session(self.config)
-        sim = Simulation(self.config, mode="scenario")
-        fsw = FswLink(
-            epoch_s=self.config.insertion_epoch.timestamp(),
-            start_orbit=sim.start_orbit,
+        self._link = GroundLink(
+            mission_path=mission_path,
+            mode=mode,
+            warp=self.warp,
+            world_port=world_port,
         )
-        sim.attach_fsw(fsw)
-        return sim, fsw
+        self._shown_map: Text | None = None
 
     def compose(self) -> ComposeResult:
         yield Static(id="header")
@@ -403,47 +409,45 @@ class KestrelApp(App[None]):
         yield Static(id="keys")
 
     def on_mount(self) -> None:
+        self._link.poll()
         self._refresh_view()
         self.set_interval(1.0 / DISPLAY_HZ, self._on_tick)
 
     def on_unmount(self) -> None:
-        self._fsw.close()
+        self._link.close()
 
     def on_resize(self) -> None:
         self._refresh_view()
 
     def action_set_warp(self, warp: int) -> None:
-        if self.mode == "live":
+        if self._link.mode == "live":
             return
         self.warp = warp
+        self._link.set_warp(warp)
         self._refresh_view()
 
     def action_toggle_mode(self) -> None:
-        self.mode = "scenario" if self.mode == "live" else "live"
+        self.mode = "scenario" if self._link.mode == "live" else "live"
         self.warp = 1 if self.mode == "live" else 100
-        self._fsw.close()
-        self.sim, self._fsw = self._init_session(self.mode)
-        self._step_accum = 0.0
+        self._link.set_mode(self.mode)
         self._refresh_view()
 
     def _on_tick(self) -> None:
-        if self.mode == "live":
-            steps = int((datetime.now(UTC) - self.sim.utc).total_seconds())
-            if steps > 0:
-                self.sim.step(steps)
-                self._refresh_view()
-        else:
-            self._step_accum += self.warp / DISPLAY_HZ
-            steps = int(self._step_accum)
-            if steps > 0:
-                self._step_accum -= steps
-                self.sim.step(steps)
-                self._refresh_view()
+        updated = self._link.poll()
+        self.mode = self._link.mode
+        self.warp = self._link.warp
+        stale_s = self._link.stale_seconds()
+        if updated or (stale_s is not None and stale_s >= 3.0):
+            self._refresh_view()
 
     def _refresh_view(self) -> None:
-        hk = self.sim.last_hk
+        hk = self._link.last_hk
         if hk is None:
-            hk = self.sim.sync_fsw()
+            waiting = Text()
+            waiting.append(self.mission_name, style=f"bold {_VALUE}")
+            waiting.append("   waiting for world...", style=_DIM)
+            self.query_one("#header", Static).update(waiting)
+            return
         width = max(60, self.size.width - 4)
 
         telemetry, telem_rows = _format_telemetry(hk, width)
@@ -453,11 +457,18 @@ class KestrelApp(App[None]):
         map_cols, map_rows = map_size(width, max(4, self.size.height - (12 + telem_rows)))
 
         self.query_one("#header", Static).update(
-            _format_header(self.config.name, self.mode, self.warp, hk, map_cols)
+            _format_header(
+                self.mission_name,
+                self._link.mode,
+                self._link.warp,
+                hk,
+                map_cols,
+                stale_s=self._link.stale_seconds(),
+            )
         )
         telemetry, _ = _format_telemetry(hk, width, center_width=map_cols)
         self.query_one("#telemetry", Static).update(telemetry)
-        events_text, _ = _format_events(self.sim.events, map_cols)
+        events_text, _ = _format_events(self._link.events, map_cols)
         self.query_one("#events", Static).update(events_text)
 
         # Drive the map strictly from fsw Housekeeping (never peeking at world's sim.state)
@@ -503,10 +514,20 @@ def main() -> None:
         default=DEFAULT_MISSION,
         help="Path to mission TOML file",
     )
+    parser.add_argument(
+        "--world-port",
+        type=int,
+        default=None,
+        help="Connect to an already-running world process on this UDP port",
+    )
     args = parser.parse_args()
 
-    config = MissionConfig.from_file(args.mission)
-    app = KestrelApp(config, mode=args.mode, warp=args.warp)
+    app = KestrelApp(
+        mission_path=args.mission,
+        mode=args.mode,
+        warp=args.warp,
+        world_port=args.world_port,
+    )
     app.run()
 
 

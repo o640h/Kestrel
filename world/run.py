@@ -1,0 +1,185 @@
+"""Standalone world process: runs Simulation + Rust fsw and streams CCSDS packets to ground."""
+
+import argparse
+import signal
+import socket
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from world.link import FswLink
+from world.sim import MissionConfig, RunMode, Simulation, start_live_session
+
+DEFAULT_MISSION = Path("missions/sso.toml")
+TICK_LOOP_HZ = 20.0
+
+
+def _start_session(config: MissionConfig, mode: RunMode) -> tuple[Simulation, FswLink]:
+    if mode == "live":
+        return start_live_session(config)
+    sim = Simulation(config, mode="scenario")
+    fsw = FswLink(
+        epoch_s=config.insertion_epoch.timestamp(),
+        start_orbit=sim.start_orbit,
+    )
+    sim.attach_fsw(fsw)
+    return sim, fsw
+
+
+def run_world(
+    config: MissionConfig,
+    mode: RunMode = "live",
+    warp: int = 1,
+    port: int = 9002,
+    idle_timeout_s: float = 0.0,
+) -> None:
+    """Run world + Rust fsw and serve CCSDS telemetry over loopback UDP to ground.
+
+    If idle_timeout_s > 0, exits cleanly if no heartbeat/control arrives from ground
+    within that window (used when ground spawned world so killing ground cleans up).
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", port))
+    sock.setblocking(False)
+    bound_port = sock.getsockname()[1]
+
+    stop = False
+
+    def _handle_signal(_signum: int, _frame: object) -> None:
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, _handle_signal)
+    signal.signal(signal.SIGINT, _handle_signal)
+
+    sim, fsw = _start_session(config, mode)
+    print(f"READY {bound_port}", flush=True)
+
+    ground_addr: tuple[str, int] | None = None
+    last_ground_seen = time.monotonic()
+    session_id = int(time.time_ns() & 0xFFFF_FFFF)
+    seq_hk = 0
+    seq_ev = 0
+    step_accum = 0.0
+    last_loop = time.monotonic()
+
+    def _send_packet(raw: bytes) -> None:
+        if ground_addr is None:
+            return
+        try:
+            sock.sendto(raw, ground_addr)
+        except OSError:
+            pass
+
+    def _send_status() -> None:
+        _send_packet(f"STATUS {session_id} {mode} {warp}".encode("ascii"))
+
+    def _send_snapshot() -> None:
+        nonlocal seq_hk, seq_ev
+        _send_status()
+        if sim.last_hk is not None:
+            _send_packet(sim.last_hk.encode(seq=seq_hk))
+            seq_hk = (seq_hk + 1) & 0x3FFF
+        for ev in sim.events:
+            _send_packet(ev.encode(seq=seq_ev))
+            seq_ev = (seq_ev + 1) & 0x3FFF
+
+    try:
+        while not stop:
+            now_mono = time.monotonic()
+
+            # 1. Drain any control messages or uplink commands from ground
+            while True:
+                try:
+                    raw, addr = sock.recvfrom(1024)
+                except BlockingIOError:
+                    break
+                last_ground_seen = now_mono
+                if raw.startswith(b"CTRL "):
+                    parts = raw.decode("ascii", errors="ignore").split()
+                    cmd = parts[1] if len(parts) > 1 else ""
+                    if cmd == "hello":
+                        ground_addr = addr
+                        _send_snapshot()
+                    elif cmd == "ping":
+                        ground_addr = addr
+                        _send_status()
+                    elif cmd == "warp" and len(parts) > 2:
+                        try:
+                            warp = max(1, int(parts[2]))
+                            _send_status()
+                        except ValueError:
+                            pass
+                    elif cmd == "mode" and len(parts) > 2 and parts[2] in ("live", "scenario"):
+                        mode = "live" if parts[2] == "live" else "scenario"
+                        warp = 1 if mode == "live" else 100
+                        session_id = (session_id + 1) & 0xFFFF_FFFF
+                        fsw.close()
+                        sim, fsw = _start_session(config, mode)
+                        step_accum = 0.0
+                        _send_snapshot()
+                    elif cmd == "quit":
+                        stop = True
+                        break
+
+            if stop:
+                break
+            if idle_timeout_s > 0.0 and (now_mono - last_ground_seen) > idle_timeout_s:
+                break
+
+            # 2. Advance simulation on fixed 1 s ticks
+            elapsed_wall = min(0.5, now_mono - last_loop)
+            last_loop = now_mono
+
+            if mode == "live":
+                steps = max(0, int((datetime.now(UTC) - sim.utc).total_seconds()))
+            else:
+                step_accum += warp * elapsed_wall
+                steps = int(step_accum)
+                step_accum -= steps
+
+            if steps > 0:
+                prev_tick = sim.tick
+                sim.step(steps)
+                for ev in sim.events:
+                    if ev.tick > prev_tick:
+                        _send_packet(ev.encode(seq=seq_ev))
+                        seq_ev = (seq_ev + 1) & 0x3FFF
+                if sim.last_hk is not None:
+                    _send_packet(sim.last_hk.encode(seq=seq_hk))
+                    seq_hk = (seq_hk + 1) & 0x3FFF
+
+            time.sleep(1.0 / TICK_LOOP_HZ)
+    finally:
+        fsw.close()
+        sock.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Kestrel world simulation process")
+    parser.add_argument("--mode", choices=("live", "scenario"), default="live")
+    parser.add_argument("--warp", type=int, default=1)
+    parser.add_argument("--port", type=int, default=9002)
+    parser.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=0.0,
+        help="Exit after N seconds without ground heartbeat (0 = disabled)",
+    )
+    parser.add_argument("--mission", type=Path, default=DEFAULT_MISSION)
+    args = parser.parse_args()
+
+    config = MissionConfig.from_file(args.mission)
+    run_world(
+        config,
+        mode=args.mode,
+        warp=args.warp,
+        port=args.port,
+        idle_timeout_s=args.idle_timeout,
+    )
+
+
+if __name__ == "__main__":
+    main()
+    sys.exit(0)

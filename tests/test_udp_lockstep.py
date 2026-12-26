@@ -1,9 +1,11 @@
 import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from ground.link import GroundLink
 from protocol.generated.packets import Event, SensorTick, decode_any
 from world.link import DEFAULT_FSW_BIN, FswLink
 from world.sim import MissionConfig, Simulation, start_live_session
@@ -299,3 +301,49 @@ def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> N
         assert len(sim.events) >= 2
     finally:
         fsw.close()
+
+
+@pytest.mark.integration
+def test_three_process_world_fsw_ground_ccsds_stream() -> None:
+    """Separate world, Rust fsw, and ground processes stream CCSDS telemetry over UDP."""
+    with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=100) as ground:
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if ground.last_hk is not None and ground.last_hk.tick >= 20:
+                break
+            time.sleep(0.05)
+
+        hk = ground.last_hk
+        assert hk is not None
+        assert hk.tick >= 20
+        assert ground.lost_frames == 0
+        assert abs(hk.speed_m_s - 7_600.0) < 100.0
+        assert (hk.x_m**2 + hk.y_m**2 + hk.z_m**2) ** 0.5 > 6_800_000.0
+
+        # Switching mode keeps CCSDS sequence counts continuous (zero false lost frames)
+        ground.set_mode("live")
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            if ground.last_hk is not None and ground.mode == "live":
+                break
+            time.sleep(0.05)
+        assert ground.last_hk is not None
+        assert ground.mode == "live"
+        assert ground.lost_frames == 0
+        # No duplicate events after switching to LIVE warm-up
+        ev_keys = [(ev.tick, ev.event_id, ev.utc_s) for ev in ground.events]
+        assert len(ev_keys) == len(set(ev_keys))
+
+
+@pytest.mark.integration
+def test_ground_link_reports_world_death() -> None:
+    """Terminating the spawned world process cleans up fsw and makes poll raise RuntimeError."""
+    with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=10) as ground:
+        assert ground._proc is not None
+        ground._proc.terminate()
+        ground._proc.wait(timeout=2.0)
+
+        with pytest.raises(RuntimeError, match="world process exited unexpectedly"):
+            ground.poll()
