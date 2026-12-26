@@ -17,12 +17,11 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Thin TypeScript/React web console (`ground/web/`) fed by a WebSocket bridge (`ground/server.py`): Orbit, Systems, Attitude and Commands views, 3D globe, sparklines with dump gaps, pass table, event log and command console; later-phase panels show `—`
 - [x] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
 - [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
-- [ ] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
+- [x] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
 - [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Add `SET_HEATER`, `CLEAR_RECORDER`, and the 4 onboard command/lifecycle events to `fsw` + `ground/server.py` + `docs/Commands.md` (Step 3.6a).
 - Add `fsw` state save/restore and LIVE exit snapshots with catch-up on restart (Step 3.6b) to complete Phase 3.
 
 ## Notes for later

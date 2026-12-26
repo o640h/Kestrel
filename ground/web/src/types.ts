@@ -15,6 +15,8 @@ export interface Status {
   mission_name: string;
   /** Estimated spacecraft time now, still running between frames. */
   utc_s: Num;
+  /** Mission elapsed time since insertion epoch, ticking alongside utc_s. */
+  met_s: Num;
   /** Age of the last frame in spacecraft time, so it scales with warp. */
   hk_age_s: Num;
   error: string | null;
@@ -47,6 +49,8 @@ export interface Housekeeping {
   tank_temp_c: Num;
   battery_heater_on: number;
   tank_heater_on: number;
+  battery_heater_mode: number;
+  tank_heater_mode: number;
   limit_flags: number;
   event_count: number;
   recorder_frames: number;
@@ -194,6 +198,6 @@ export interface Snapshot {
 export type SnapshotMessage = Omit<Snapshot, "history"> & { history: History | null };
 
 export type ClientMessage =
-  | { type: "command"; cmd: string; arg_f64?: number }
+  | { type: "command"; cmd: string; args?: string[]; arg_f64?: number }
   | { type: "ctrl"; mode: Mode }
   | { type: "ctrl"; warp: number };

@@ -27,3 +27,4 @@ line-length = 100
 include = ["world", "ground/*.py", "protocol", "tests"]
 venvPath = "."
 venv = ".venv"
+typeCheckingMode = "standard"

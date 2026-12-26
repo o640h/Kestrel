@@ -1,4 +1,5 @@
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -162,8 +163,8 @@ def test_lost_event_packet_recovers_on_resend() -> None:
         )
         hk, cmd = link.step(cold)
         assert proxy.dropped
-        assert hk.event_count == 2
-        assert len(link.last_events) == 2
+        assert hk.event_count == 3  # FSW_STARTED + BAT_HEATER_ON + LIMIT_YELLOW
+        assert len(link.last_events) == 3
         assert cmd.battery_heater_on == 1
 
 
@@ -247,7 +248,10 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
         hk1, cmd1 = link.step(cool)
         assert cmd1.battery_heater_on == 1
         assert hk1.limit_flags == 0
-        assert {ev.event_id for ev in link.last_events} == {3}  # EVENT_BAT_HEATER_ON only
+        assert {ev.event_id for ev in link.last_events} == {
+            3,
+            20,
+        }  # EVENT_BAT_HEATER_ON + EVENT_FSW_STARTED
 
         cold = SensorTick(
             tick=2,
@@ -513,3 +517,68 @@ def test_ground_link_reports_world_death() -> None:
 
         with pytest.raises(RuntimeError, match="world process exited unexpectedly"):
             ground.poll()
+
+
+@pytest.mark.integration
+def test_restarted_ground_commands_are_not_mistaken_for_resends() -> None:
+    """Reconnecting a fresh GroundLink to a running world must not collide on command seq_id."""
+    from protocol.generated.packets import (
+        CMD_SET_HEATER,
+        HEATER_MODE_OFF,
+        HEATER_MODE_ON,
+        HEATER_TARGET_BATTERY,
+    )
+
+    world_proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "world.run",
+            "--mode",
+            "scenario",
+            "--warp",
+            "1",
+            "--port",
+            "0",
+            "--no-radio-gate",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert world_proc.stdout is not None
+        ready = world_proc.stdout.readline().strip()
+        assert ready.startswith("READY ")
+        world_port = int(ready.split()[1])
+
+        def send_and_wait(ground: GroundLink, mode: int, duration_s: float) -> float:
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and ground.last_hk is None:
+                ground.poll()
+                time.sleep(0.02)
+            seq = ground.send_command(
+                CMD_SET_HEATER,
+                arg_u64=(HEATER_TARGET_BATTERY << 8) | mode,
+                arg_f64=duration_s,
+            )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                ground.poll()
+                if ground.last_ack is not None and ground.last_ack.seq_id == seq:
+                    assert ground.last_ack.status == ACK_OK
+                    return ground.last_ack.value
+                time.sleep(0.02)
+            raise AssertionError("timed out waiting for CommandAck")
+
+        with GroundLink(Path("missions/sso.toml"), world_port=world_port) as g1:
+            assert send_and_wait(g1, HEATER_MODE_ON, 600.0) == 600.0
+
+        with GroundLink(Path("missions/sso.toml"), world_port=world_port) as g2:
+            assert send_and_wait(g2, HEATER_MODE_OFF, 60.0) == 60.0
+    finally:
+        world_proc.terminate()
+        try:
+            world_proc.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            world_proc.kill()

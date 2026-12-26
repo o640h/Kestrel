@@ -1,16 +1,18 @@
 use crate::events::{
-    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT,
-    EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
-    EVENT_TANK_HEATER_ON, EventLog, SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
+    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_CMD_RECEIVED, EVENT_CMD_REJECTED,
+    EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT, EVENT_FSW_STARTED, EVENT_LIMIT_CLEARED,
+    EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF, EVENT_TANK_HEATER_ON, EventLog,
+    SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
 };
-use crate::limits::{self, LimitMonitor, RED_MASK};
+use crate::limits::{self, LIMIT_BAT_TEMP_RED, LIMIT_TANK_TEMP_RED, LimitMonitor, RED_MASK};
 use crate::orbit::OrbitTracker;
 use crate::packets::{
-    ACK_OK, ACK_UNKNOWN, ActuatorCmd, CMD_DUMP_STORED, CMD_PING, CMD_TIME_SYNC, Command,
-    CommandAck, Event, Housekeeping, SensorTick,
+    ACK_OK, ACK_REJECTED, ACK_UNKNOWN, ActuatorCmd, CMD_CLEAR_RECORDER, CMD_DUMP_STORED, CMD_PING,
+    CMD_SET_HEATER, CMD_TIME_SYNC, Command, CommandAck, Event, HEATER_MODE_AUTO, HEATER_MODE_OFF,
+    HEATER_MODE_ON, HEATER_TARGET_BATTERY, HEATER_TARGET_TANK, Housekeeping, SensorTick,
 };
 use crate::recorder::{DUMP_PAGE_SIZE, TelemetryRecorder};
-use crate::thermal::HeaterController;
+use crate::thermal::{DEFAULT_OVERRIDE_TICKS, HeaterController, HeaterMode, MAX_OVERRIDE_TICKS};
 
 /// Everything fsw emits for one tick (fixed-size, Copy, zero heap allocation).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -31,6 +33,7 @@ pub struct FlightSoftware {
     event_log: EventLog,
     recorder: TelemetryRecorder,
     last_reply: Option<(u64, StepOutput)>,
+    last_cmd: Option<(u32, u16, CommandAck)>,
 }
 
 impl FlightSoftware {
@@ -46,6 +49,7 @@ impl FlightSoftware {
             event_log: EventLog::new(),
             recorder: TelemetryRecorder::new(),
             last_reply: None,
+            last_cmd: None,
         }
     }
 
@@ -67,69 +71,167 @@ impl FlightSoftware {
     /// Execute one uplinked telecommand (zero heap: caller supplies stack buffers).
     /// Returns (CommandAck, dumped_hk_count, dumped_event_count).
     pub fn handle_command(
-        &self,
+        &mut self,
         cmd: Command,
         hk_out: &mut [Housekeeping],
         ev_out: &mut [Event],
     ) -> (CommandAck, usize, usize) {
-        match cmd.cmd_id {
-            CMD_PING => (
+        if cmd.cmd_id == CMD_DUMP_STORED {
+            // Paged dump: at most DUMP_PAGE_SIZE HK frames per request; arg_u64 == 0 includes events
+            let page_cap = hk_out.len().min(DUMP_PAGE_SIZE);
+            let n_hk = self
+                .recorder
+                .copy_since(cmd.arg_f64, &mut hk_out[..page_cap]);
+            let n_ev = if cmd.arg_u64 == 0 {
+                self.event_log.copy_since(cmd.arg_f64, ev_out)
+            } else {
+                0
+            };
+            return (
                 CommandAck {
                     seq_id: cmd.seq_id,
                     cmd_id: cmd.cmd_id,
                     status: ACK_OK,
-                    value: 0.0,
+                    value: (n_hk + n_ev) as f64,
                 },
-                0,
-                0,
-            ),
+                n_hk,
+                n_ev,
+            );
+        }
+
+        // Deduplicate resent non-dump commands so side effects and events only happen once
+        if cmd.seq_id != 0
+            && let Some((prev_seq, prev_id, saved_ack)) = self.last_cmd
+            && prev_seq == cmd.seq_id
+            && prev_id == cmd.cmd_id
+        {
+            return (saved_ack, 0, 0);
+        }
+
+        let ack = match cmd.cmd_id {
+            CMD_PING => CommandAck {
+                seq_id: cmd.seq_id,
+                cmd_id: cmd.cmd_id,
+                status: ACK_OK,
+                value: 0.0,
+            },
             CMD_TIME_SYNC => {
                 // Measures ground-vs-onboard clock offset (ms); does not adjust the clock yet
                 let last_utc = self.last_reply.map_or(0.0, |(_, out)| out.hk.utc_s);
                 let offset_ms = (cmd.arg_f64 - last_utc) * 1_000.0;
-                (
-                    CommandAck {
-                        seq_id: cmd.seq_id,
-                        cmd_id: cmd.cmd_id,
-                        status: ACK_OK,
-                        value: offset_ms,
-                    },
-                    0,
-                    0,
-                )
-            }
-            CMD_DUMP_STORED => {
-                // Paged dump: at most DUMP_PAGE_SIZE HK frames per request; arg_u64 == 0 includes events
-                let page_cap = hk_out.len().min(DUMP_PAGE_SIZE);
-                let n_hk = self
-                    .recorder
-                    .copy_since(cmd.arg_f64, &mut hk_out[..page_cap]);
-                let n_ev = if cmd.arg_u64 == 0 {
-                    self.event_log.copy_since(cmd.arg_f64, ev_out)
-                } else {
-                    0
-                };
-                (
-                    CommandAck {
-                        seq_id: cmd.seq_id,
-                        cmd_id: cmd.cmd_id,
-                        status: ACK_OK,
-                        value: (n_hk + n_ev) as f64,
-                    },
-                    n_hk,
-                    n_ev,
-                )
-            }
-            _ => (
                 CommandAck {
                     seq_id: cmd.seq_id,
                     cmd_id: cmd.cmd_id,
-                    status: ACK_UNKNOWN,
-                    value: 0.0,
-                },
-                0,
-                0,
-            ),
+                    status: ACK_OK,
+                    value: offset_ms,
+                }
+            }
+            CMD_SET_HEATER => self.handle_set_heater(cmd),
+            CMD_CLEAR_RECORDER => {
+                let cleared = self.recorder.len();
+                self.recorder.clear();
+                CommandAck {
+                    seq_id: cmd.seq_id,
+                    cmd_id: cmd.cmd_id,
+                    status: ACK_OK,
+                    value: cleared as f64,
+                }
+            }
+            _ => CommandAck {
+                seq_id: cmd.seq_id,
+                cmd_id: cmd.cmd_id,
+                status: ACK_UNKNOWN,
+                value: 0.0,
+            },
+        };
+
+        if cmd.seq_id != 0 {
+            self.last_cmd = Some((cmd.seq_id, cmd.cmd_id, ack));
+        }
+
+        let n_ev = if cmd.seq_id != 0 {
+            let (tick, utc_s) = self
+                .last_reply
+                .map_or((0, self.epoch_s), |(t, out)| (t, out.hk.utc_s));
+            let (event_id, severity) = if ack.status == ACK_OK {
+                (EVENT_CMD_RECEIVED, SEV_INFO)
+            } else {
+                (EVENT_CMD_REJECTED, SEV_YELLOW)
+            };
+            let ev = Event {
+                tick,
+                utc_s,
+                event_id,
+                severity,
+                limit: 0,
+                value: f64::from(cmd.cmd_id),
+            };
+            self.event_log.push(ev);
+            if !ev_out.is_empty() {
+                ev_out[0] = ev;
+                1
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+
+        (ack, 0, n_ev)
+    }
+
+    fn handle_set_heater(&mut self, cmd: Command) -> CommandAck {
+        let reject = CommandAck {
+            seq_id: cmd.seq_id,
+            cmd_id: cmd.cmd_id,
+            status: ACK_REJECTED,
+            value: 0.0,
+        };
+        if cmd.arg_u64 >> 16 != 0 {
+            return reject;
+        }
+        let target = ((cmd.arg_u64 >> 8) & 0xFF) as u8;
+        let mode = match (cmd.arg_u64 & 0xFF) as u8 {
+            HEATER_MODE_AUTO => HeaterMode::Auto,
+            HEATER_MODE_ON => HeaterMode::On,
+            HEATER_MODE_OFF => HeaterMode::Off,
+            _ => return reject,
+        };
+        let duration_ticks = if mode == HeaterMode::Auto {
+            0
+        } else if cmd.arg_f64 == 0.0 {
+            DEFAULT_OVERRIDE_TICKS
+        } else if cmd.arg_f64.is_finite()
+            && cmd.arg_f64 >= 1.0
+            && cmd.arg_f64 <= f64::from(MAX_OVERRIDE_TICKS)
+        {
+            cmd.arg_f64.round() as u32
+        } else {
+            return reject;
+        };
+
+        let flags = self.limits.flags();
+        match target {
+            HEATER_TARGET_BATTERY => {
+                if mode != HeaterMode::Auto && (flags & LIMIT_BAT_TEMP_RED != 0) {
+                    return reject;
+                }
+                self.heaters.set_battery_mode(mode, duration_ticks);
+            }
+            HEATER_TARGET_TANK => {
+                if mode != HeaterMode::Auto && (flags & LIMIT_TANK_TEMP_RED != 0) {
+                    return reject;
+                }
+                self.heaters.set_tank_mode(mode, duration_ticks);
+            }
+            _ => return reject,
+        }
+
+        CommandAck {
+            seq_id: cmd.seq_id,
+            cmd_id: cmd.cmd_id,
+            status: ACK_OK,
+            value: f64::from(duration_ticks),
         }
     }
 
@@ -152,6 +254,9 @@ impl FlightSoftware {
             .orbit
             .update(sensor.utc_s, sensor.lat_deg, sensor.alt_m);
         let mut events = TickEvents::new(sensor.tick, sensor.utc_s);
+        if self.steps_executed == 1 {
+            events.push(EVENT_FSW_STARTED, SEV_INFO, 0.0);
+        }
 
         // 1. Eclipse transitions
         let eclipsed = sensor.sun_visible == 0;
@@ -167,10 +272,29 @@ impl FlightSoftware {
         }
         self.prev_in_eclipse = Some(eclipsed);
 
-        // 2. Closed-loop hysteresis heaters
-        let (bat_chg, tank_chg) = self
-            .heaters
-            .update(sensor.battery_temp_c, sensor.tank_temp_c);
+        // 2. Green / yellow / red limit monitors (run before heaters so red limits cancel overrides)
+        let (added, cleared) = self.limits.update(&sensor);
+        for bit in limits::bits(added) {
+            let (id, severity) = if bit & RED_MASK != 0 {
+                (EVENT_LIMIT_RED, SEV_RED)
+            } else {
+                (EVENT_LIMIT_YELLOW, SEV_YELLOW)
+            };
+            events.push_limit(id, severity, bit, limits::reading(bit, &sensor));
+        }
+        for bit in limits::bits(cleared) {
+            let value = limits::reading(bit, &sensor);
+            events.push_limit(EVENT_LIMIT_CLEARED, SEV_INFO, bit, value);
+        }
+
+        // 3. Closed-loop hysteresis heaters (with timed manual overrides yielding to red limits)
+        let flags = self.limits.flags();
+        let (bat_chg, tank_chg) = self.heaters.update(
+            sensor.battery_temp_c,
+            sensor.tank_temp_c,
+            flags & LIMIT_BAT_TEMP_RED != 0,
+            flags & LIMIT_TANK_TEMP_RED != 0,
+        );
         if bat_chg {
             let id = if self.heaters.battery_on() {
                 EVENT_BAT_HEATER_ON
@@ -186,21 +310,6 @@ impl FlightSoftware {
                 EVENT_TANK_HEATER_OFF
             };
             events.push(id, SEV_INFO, sensor.tank_temp_c);
-        }
-
-        // 3. Green / yellow / red limit monitors
-        let (added, cleared) = self.limits.update(&sensor);
-        for bit in limits::bits(added) {
-            let (id, severity) = if bit & RED_MASK != 0 {
-                (EVENT_LIMIT_RED, SEV_RED)
-            } else {
-                (EVENT_LIMIT_YELLOW, SEV_YELLOW)
-            };
-            events.push_limit(id, severity, bit, limits::reading(bit, &sensor));
-        }
-        for bit in limits::bits(cleared) {
-            let value = limits::reading(bit, &sensor);
-            events.push_limit(EVENT_LIMIT_CLEARED, SEV_INFO, bit, value);
         }
         self.event_log.extend(events.as_slice());
 
@@ -240,6 +349,8 @@ impl FlightSoftware {
             tank_temp_c: sensor.tank_temp_c,
             battery_heater_on,
             tank_heater_on,
+            battery_heater_mode: self.heaters.battery_mode() as u8,
+            tank_heater_mode: self.heaters.tank_mode() as u8,
             limit_flags: self.limits.flags(),
             event_count: u8::try_from(events.len()).unwrap_or(u8::MAX),
             recorder_frames: u16::try_from(next_recorded).unwrap_or(u16::MAX),
@@ -429,7 +540,7 @@ mod tests {
         let first = fsw.step(cold).expect("first tick 10");
         let log_len_after_first = fsw.event_log_len();
         assert_eq!(first.cmd.battery_heater_on, 1);
-        assert_eq!(first.events.len(), 1);
+        assert_eq!(first.events.len(), 2); // FSW_STARTED + BAT_HEATER_ON
 
         let retry = fsw.step(cold).expect("retry tick 10");
         assert_eq!(first, retry);
@@ -495,7 +606,7 @@ mod tests {
         let out = fsw.step(broken).expect("tick 1");
         assert_ne!(out.hk.limit_flags & LIMIT_BAT_SOC_RED, 0);
         assert_ne!(out.hk.limit_flags & crate::limits::LIMIT_BAT_TEMP_RED, 0);
-        assert_eq!(out.events.len(), 8); // every limit reported, none dropped
+        assert_eq!(out.events.len(), 9); // FSW_STARTED + every limit reported, none dropped
     }
 
     #[test]
@@ -607,7 +718,7 @@ mod tests {
         assert_eq!(ack_sync.status, ACK_OK);
         assert!((ack_sync.value - 5.0).abs() < 1e-6);
 
-        let (ack_unk, _, _) = fsw.handle_command(
+        let (ack_unk, _, n_ev_unk) = fsw.handle_command(
             Command {
                 seq_id: 3,
                 cmd_id: 999,
@@ -618,5 +729,111 @@ mod tests {
             &mut ev_buf,
         );
         assert_eq!(ack_unk.status, ACK_UNKNOWN);
+        assert_eq!(n_ev_unk, 1);
+        assert_eq!(ev_buf[0].event_id, EVENT_CMD_REJECTED);
+    }
+
+    #[test]
+    fn set_heater_override_expires_yields_to_red_limit_and_deduplicates() {
+        let mut fsw = FlightSoftware::new(1_000.0, 1);
+        let mut hk_buf = [crate::recorder::EMPTY_HK; 4];
+        let mut ev_buf = [crate::events::EMPTY_EVENT; 4];
+
+        // Force battery heater OFF for 3 ticks even though temp is 4 C (below 5 C hysteresis)
+        let cmd_off = Command {
+            seq_id: 10,
+            cmd_id: CMD_SET_HEATER,
+            arg_u64: (u64::from(HEATER_TARGET_BATTERY) << 8) | u64::from(HEATER_MODE_OFF),
+            arg_f64: 3.0,
+        };
+        let (ack, _, n_ev) = fsw.handle_command(cmd_off, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack.status, ACK_OK);
+        assert_eq!(ack.value, 3.0);
+        assert_eq!(n_ev, 1);
+        assert_eq!(ev_buf[0].event_id, EVENT_CMD_RECEIVED);
+
+        // Resent command with same seq_id returns cached ack and emits no duplicate event
+        let (dup_ack, _, dup_ev) = fsw.handle_command(cmd_off, &mut hk_buf, &mut ev_buf);
+        assert_eq!(dup_ack, ack);
+        assert_eq!(dup_ev, 0);
+
+        for tick in 1..=3 {
+            let mut s = sample_sensor(tick, 1, 200.0);
+            s.battery_temp_c = 4.0;
+            let out = fsw.step(s).expect("tick");
+            assert_eq!(out.cmd.battery_heater_on, 0);
+        }
+        // Tick 4: override expired -> returns to Auto and turns heater ON at 4 C
+        let mut s4 = sample_sensor(4, 1, 200.0);
+        s4.battery_temp_c = 4.0;
+        let out4 = fsw.step(s4).expect("tick 4");
+        assert_eq!(out4.cmd.battery_heater_on, 1);
+
+        // Force battery heater OFF again, then hit red cold limit (< 0 C): red limit wins
+        let cmd_off2 = Command {
+            seq_id: 11,
+            cmd_id: CMD_SET_HEATER,
+            arg_u64: (u64::from(HEATER_TARGET_BATTERY) << 8) | u64::from(HEATER_MODE_OFF),
+            arg_f64: 600.0,
+        };
+        let (ack2, _, _) = fsw.handle_command(cmd_off2, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack2.status, ACK_OK);
+
+        let mut s5 = sample_sensor(5, 1, 200.0);
+        s5.battery_temp_c = -1.0; // red limit (< 0 C)
+        let out5 = fsw.step(s5).expect("tick 5");
+        assert_eq!(out5.cmd.battery_heater_on, 1);
+        assert_eq!(out5.hk.battery_heater_mode, HEATER_MODE_AUTO);
+
+        // Requesting an override while the red limit is active must be rejected immediately
+        let cmd_during_red = Command {
+            seq_id: 12,
+            cmd_id: CMD_SET_HEATER,
+            arg_u64: (u64::from(HEATER_TARGET_BATTERY) << 8) | u64::from(HEATER_MODE_OFF),
+            arg_f64: 60.0,
+        };
+        let (ack_red, _, _) = fsw.handle_command(cmd_during_red, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack_red.status, ACK_REJECTED);
+
+        // Sub-second duration (< 1 s) must be rejected instead of rounding to 0
+        let cmd_subsec = Command {
+            seq_id: 13,
+            cmd_id: CMD_SET_HEATER,
+            arg_u64: (u64::from(HEATER_TARGET_TANK) << 8) | u64::from(HEATER_MODE_ON),
+            arg_f64: 0.3,
+        };
+        let (ack_sub, _, _) = fsw.handle_command(cmd_subsec, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack_sub.status, ACK_REJECTED);
+    }
+
+    #[test]
+    fn clear_recorder_resets_stored_frames_and_is_idempotent() {
+        let mut fsw = FlightSoftware::new(1_000.0, 1);
+        for tick in [0, 30, 60] {
+            let _ = fsw.step(sample_sensor(tick, 1, 200.0));
+        }
+        assert_eq!(fsw.recorder_len(), 3);
+
+        let mut hk_buf = [crate::recorder::EMPTY_HK; 4];
+        let mut ev_buf = [crate::events::EMPTY_EVENT; 4];
+        let clear_cmd = Command {
+            seq_id: 20,
+            cmd_id: CMD_CLEAR_RECORDER,
+            arg_u64: 0,
+            arg_f64: 0.0,
+        };
+        let (ack, _, n_ev) = fsw.handle_command(clear_cmd, &mut hk_buf, &mut ev_buf);
+        assert_eq!(ack.status, ACK_OK);
+        assert_eq!(ack.value, 3.0);
+        assert_eq!(n_ev, 1);
+        assert_eq!(fsw.recorder_len(), 0);
+
+        // Recording a new frame, then resending the old CLEAR_RECORDER seq_id must not clear it
+        let _ = fsw.step(sample_sensor(90, 1, 200.0));
+        assert_eq!(fsw.recorder_len(), 1);
+        let (dup_ack, _, dup_ev) = fsw.handle_command(clear_cmd, &mut hk_buf, &mut ev_buf);
+        assert_eq!(dup_ack, ack);
+        assert_eq!(dup_ev, 0);
+        assert_eq!(fsw.recorder_len(), 1);
     }
 }

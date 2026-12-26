@@ -16,6 +16,10 @@ pub const EVENT_TANK_HEATER_OFF: u16 = 6;
 pub const EVENT_LIMIT_YELLOW: u16 = 10;
 pub const EVENT_LIMIT_RED: u16 = 11;
 pub const EVENT_LIMIT_CLEARED: u16 = 12;
+pub const EVENT_FSW_STARTED: u16 = 20;
+pub const EVENT_FSW_RESTORED: u16 = 21;
+pub const EVENT_CMD_RECEIVED: u16 = 22;
+pub const EVENT_CMD_REJECTED: u16 = 23;
 pub const LIMIT_BAT_SOC_YELLOW: u32 = 1;
 pub const LIMIT_BAT_SOC_RED: u32 = 2;
 pub const LIMIT_BAT_TEMP_YELLOW: u32 = 4;
@@ -27,6 +31,13 @@ pub const LIMIT_TANK_TEMP_RED: u32 = 128;
 pub const CMD_PING: u16 = 1;
 pub const CMD_TIME_SYNC: u16 = 2;
 pub const CMD_DUMP_STORED: u16 = 3;
+pub const CMD_SET_HEATER: u16 = 4;
+pub const CMD_CLEAR_RECORDER: u16 = 5;
+pub const HEATER_TARGET_BATTERY: u8 = 0;
+pub const HEATER_TARGET_TANK: u8 = 1;
+pub const HEATER_MODE_AUTO: u8 = 0;
+pub const HEATER_MODE_ON: u8 = 1;
+pub const HEATER_MODE_OFF: u8 = 2;
 pub const ACK_OK: u8 = 0;
 pub const ACK_REJECTED: u8 = 1;
 pub const ACK_UNKNOWN: u8 = 2;
@@ -271,6 +282,8 @@ pub struct Housekeeping {
     pub tank_temp_c: f64,
     pub battery_heater_on: u8,
     pub tank_heater_on: u8,
+    pub battery_heater_mode: u8,
+    pub tank_heater_mode: u8,
     pub limit_flags: u32,
     pub event_count: u8,
     pub recorder_frames: u16,
@@ -279,7 +292,7 @@ pub struct Housekeeping {
 impl Housekeeping {
     pub const APID: u16 = 3;
     pub const PACKET_TYPE: u16 = 0;
-    pub const PAYLOAD_SIZE: u16 = 190;
+    pub const PAYLOAD_SIZE: u16 = 192;
     pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;
 
     #[must_use]
@@ -324,6 +337,8 @@ impl Housekeeping {
         write_bytes(&mut buf, &mut off, self.tank_temp_c.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.battery_heater_on.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.tank_heater_on.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.battery_heater_mode.to_be_bytes());
+        write_bytes(&mut buf, &mut off, self.tank_heater_mode.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.limit_flags.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.event_count.to_be_bytes());
         write_bytes(&mut buf, &mut off, self.recorder_frames.to_be_bytes());
@@ -380,6 +395,8 @@ impl Housekeeping {
             tank_temp_c: f64::from_be_bytes(read_bytes::<8>(data, &mut off)),
             battery_heater_on: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             tank_heater_on: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            battery_heater_mode: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
+            tank_heater_mode: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             limit_flags: u32::from_be_bytes(read_bytes::<4>(data, &mut off)),
             event_count: u8::from_be_bytes(read_bytes::<1>(data, &mut off)),
             recorder_frames: u16::from_be_bytes(read_bytes::<2>(data, &mut off)),

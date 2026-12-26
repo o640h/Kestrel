@@ -54,13 +54,15 @@ uv run python -m world.run --mode scenario --warp 100 --port 9002 --no-radio-gat
 
 ## Console commands
 
-Type anywhere on the page. Commands only reach the spacecraft during a pass.
+Type anywhere on the page. Commands are real-time uplinks and only reach the spacecraft during a pass (typing outside a pass returns `No Contact` without queueing).
 
 | Command | What it does |
 | --- | --- |
 | `PING` | Checks the command link |
 | `TIME_SYNC` | Reports ground time minus onboard time (does not adjust the clock) |
 | `DUMP_STORED [utc_s]` | Downloads the recorder and event log, from a Unix time if given |
+| `SET_HEATER <battery\|tank> <auto\|on\|off> [seconds]` | Overrides a heater (`on`/`off`) for a duration (default 1800 s, max 86400 s), or returns it to `auto`. Reverts to `auto` automatically when the timer expires or if a red temperature limit trips. |
+| `CLEAR_RECORDER` | Empties the onboard telemetry recorder ring buffer (resets fill level to 0%) |
 | `HELP`, `CLEAR` | Handled by the page, never sent |
 
 ## Working on the frontend

@@ -78,6 +78,7 @@ class FakeLink:
         self.dumping = False
         self.dump_records = 0
         self.sent: list[tuple[int, float]] = []
+        self.sent_u64: list[int] = []
         self.poll_error: str | None = None
 
     def poll(self) -> bool:
@@ -90,6 +91,7 @@ class FakeLink:
 
     def send_command(self, cmd_id: int, arg_u64: int = 0, arg_f64: float = 0.0) -> int:
         self.sent.append((cmd_id, arg_f64))
+        self.sent_u64.append(arg_u64)
         return len(self.sent)
 
     def start_dump(self, since_utc: float = 0.0) -> bool:
@@ -622,3 +624,77 @@ def poll_until(ground: GroundLink, done: Callable[[], bool]) -> None:
         assert time.monotonic() < deadline
         ground.poll()
         time.sleep(0.001)
+
+
+def test_format_lifecycle_and_command_events() -> None:
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 0.0)) == (
+        "Flight software started"
+    )
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_RESTORED, p.SEV_INFO, 0, 125.0)) == (
+        "Flight software restored after 125 s"
+    )
+    assert (
+        format_event(Event(1, 100.0, p.EVENT_CMD_RECEIVED, p.SEV_INFO, 0, float(p.CMD_SET_HEATER)))
+        == "Command accepted: SET_HEATER"
+    )
+    assert (
+        format_event(
+            Event(1, 100.0, p.EVENT_CMD_REJECTED, p.SEV_YELLOW, 0, float(p.CMD_CLEAR_RECORDER))
+        )
+        == "Command rejected: CLEAR_RECORDER"
+    )
+
+
+def test_set_heater_and_clear_recorder_commands_and_acks(
+    bridge: ConsoleBridge, link: FakeLink
+) -> None:
+    link.contact_station = "Svalbard"
+    bridge.poll()
+
+    # Valid SET_HEATER with duration
+    bridge.handle_message(
+        json.dumps({"type": "command", "cmd": "SET_HEATER", "args": ["battery", "on", "600"]})
+    )
+    cmd_id, arg_f64 = link.sent[-1]
+    assert cmd_id == p.CMD_SET_HEATER
+    assert link.sent_u64[-1] == (p.HEATER_TARGET_BATTERY << 8) | p.HEATER_MODE_ON
+    assert arg_f64 == 600.0
+    seq_id = bridge.console[-1].seq_id
+    assert seq_id is not None
+    link.acks.append(CommandAck(seq_id, p.CMD_SET_HEATER, p.ACK_OK, 600.0))
+    bridge.poll()
+    assert bridge.console[-1].state == "ok"
+    assert bridge.console[-1].response == "Override 600 s"
+
+    # Invalid SET_HEATER args are rejected locally without sending
+    before = len(link.sent)
+    bridge.handle_message(
+        json.dumps({"type": "command", "cmd": "SET_HEATER", "args": ["battery", "auto", "60"]})
+    )
+    assert len(link.sent) == before
+    assert bridge.console[-1].state == "error"
+
+    # Sub-second duration (< 1 s) is rejected locally
+    before = len(link.sent)
+    bridge.handle_message(
+        json.dumps({"type": "command", "cmd": "SET_HEATER", "args": ["battery", "on", "0.3"]})
+    )
+    assert len(link.sent) == before
+    assert bridge.console[-1].state == "error"
+
+    # CLEAR_RECORDER is refused while a download is running
+    link.dumping = True
+    bridge.handle_message(json.dumps({"type": "command", "cmd": "CLEAR_RECORDER", "args": []}))
+    assert len(link.sent) == before
+    assert bridge.console[-1].state == "error"
+    link.dumping = False
+
+    # CLEAR_RECORDER
+    bridge.handle_message(json.dumps({"type": "command", "cmd": "CLEAR_RECORDER", "args": []}))
+    assert link.sent[-1][0] == p.CMD_CLEAR_RECORDER
+    seq_id = bridge.console[-1].seq_id
+    assert seq_id is not None
+    link.acks.append(CommandAck(seq_id, p.CMD_CLEAR_RECORDER, p.ACK_OK, 512.0))
+    bridge.poll()
+    assert bridge.console[-1].state == "ok"
+    assert bridge.console[-1].response == "512 Cleared"

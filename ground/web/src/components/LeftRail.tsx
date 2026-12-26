@@ -168,11 +168,21 @@ function Power({ s }: Props) {
   );
 }
 
+function heaterTag(name: string, on: number, mode: number): string | null {
+  if (mode === 1) return `${name} (On)`;
+  if (mode === 2) return `${name} (Off)`;
+  return on ? name : null;
+}
+
 function Thermal({ s }: Props) {
   const hk = s?.hk;
   const heaters = hk
-    ? [hk.battery_heater_on && "Battery", hk.tank_heater_on && "Tank"].filter(Boolean).join(", ") ||
-      "Off"
+    ? [
+        heaterTag("Battery", hk.battery_heater_on, hk.battery_heater_mode),
+        heaterTag("Tank", hk.tank_heater_on, hk.tank_heater_mode),
+      ]
+        .filter(Boolean)
+        .join(", ") || "Off"
     : DASH;
   const temp = (label: string, key: LimitKey, at: number | null | undefined) => {
     const l = limitOf(s, key);

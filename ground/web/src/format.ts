@@ -23,6 +23,16 @@ export function clock(utcS: Num, seconds = true): string {
   return new Date(utcS * 1000).toISOString().slice(11, seconds ? 19 : 16);
 }
 
+/** Mission elapsed time: 0d 04:12:08. */
+export function met(s: Num): string {
+  if (s == null) return "-d --:--:--";
+  const t = Math.max(0, Math.floor(s));
+  const days = Math.floor(t / 86_400);
+  const h = Math.floor((t % 86_400) / 3_600);
+  const m = Math.floor((t % 3_600) / 60);
+  return `${days}d ${pad(h)}:${pad(m)}:${pad(t % 60)}`;
+}
+
 /** Countdown clock: 02:30, or 1:14:05 past an hour. */
 export function countdown(s: Num): string {
   if (s == null) return DASH;

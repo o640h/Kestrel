@@ -1,4 +1,4 @@
-import { clock, countdown } from "../format";
+import { clock, countdown, met } from "../format";
 import type { Snapshot } from "../types";
 import type { Send } from "../useGround";
 import type { Tab } from "./LeftRail";
@@ -26,6 +26,10 @@ export function Header({ tab, setTab, snapshot, connected, send }: Props) {
       </nav>
       <div className="topbar-right">
         {running && <Station snapshot={snapshot} />}
+        <span className={running ? "readout" : "readout stopped"} title="Mission Elapsed Time">
+          <span className="note">MET</span>
+          <span>{met(snapshot?.status.met_s)}</span>
+        </span>
         <span className={running ? "readout" : "readout stopped"}>
           <span className="note">UTC</span>
           <span>{clock(snapshot?.status.utc_s)}</span>

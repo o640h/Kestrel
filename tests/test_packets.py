@@ -102,6 +102,8 @@ def test_sensor_tick_housekeeping_and_commands_round_trip() -> None:
         tank_temp_c=sensor.tank_temp_c,
         battery_heater_on=1,
         tank_heater_on=0,
+        battery_heater_mode=1,
+        tank_heater_mode=0,
         limit_flags=0x01020304,
         event_count=2,
         recorder_frames=314,

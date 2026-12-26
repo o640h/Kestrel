@@ -1,5 +1,7 @@
 """UDP client for ground: receives CCSDS telemetry and uplinks telecommands."""
 
+import math
+import secrets
 import socket
 import subprocess
 import sys
@@ -89,10 +91,12 @@ class GroundLink:
         self.lost_frames: int = 0
         self._history_by_tick: dict[int, Housekeeping] = {}
         self.events: deque[Event] = deque(maxlen=128)
-        self._seen_events: dict[tuple[int, int, int, float], None] = {}  # oldest first
+        self._seen_events: dict[tuple[int, int, int, float, float | None], None] = {}
         self._session_id: int | None = None
         self._awaiting_session: bool = False
-        self._next_cmd_seq_id: int = 1
+        # Random starting seq_id so a restarted ground attaching to a live world won't
+        # collide with fsw's last-command deduplication slot.
+        self._next_cmd_seq_id: int = secrets.randbelow(0xFFFF_0000) + 1
         self._cmd_ccsds_seq: int = 0
         self.last_ack: CommandAck | None = None
         # Every ack in arrival order: one poll can drain several, so last_ack alone would lose some
@@ -298,7 +302,8 @@ class GroundLink:
             elif isinstance(pkt, Event):
                 if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
                     self._dump_page_ev += 1
-                ev_key = (pkt.tick, pkt.event_id, pkt.limit, pkt.utc_s)
+                val_key = None if math.isnan(pkt.value) else pkt.value
+                ev_key = (pkt.tick, pkt.event_id, pkt.limit, pkt.utc_s, val_key)
                 if ev_key not in self._seen_events:
                     self._seen_events[ev_key] = None
                     if len(self._seen_events) > _SEEN_EVENTS_MAX:

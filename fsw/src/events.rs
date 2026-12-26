@@ -1,11 +1,12 @@
 pub use crate::packets::{
-    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT,
+    EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_CMD_RECEIVED, EVENT_CMD_REJECTED,
+    EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT, EVENT_FSW_RESTORED, EVENT_FSW_STARTED,
     EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
     EVENT_TANK_HEATER_ON, Event, SEV_INFO, SEV_RED, SEV_YELLOW,
 };
 
-/// Worst case: every limit bit (8), both heaters and an eclipse edge in the same second.
-pub const MAX_EVENTS_PER_TICK: usize = 11;
+/// Worst case: startup, every limit bit (8), both heaters and an eclipse edge in one second.
+pub const MAX_EVENTS_PER_TICK: usize = 12;
 pub const EVENT_LOG_CAP: usize = 64;
 /// Alarms may hold on to this much of a full log; the rest always goes to the newest events.
 pub const ALARM_RESERVE: usize = EVENT_LOG_CAP / 2;

@@ -33,6 +33,8 @@ pub const EMPTY_HK: Housekeeping = Housekeeping {
     tank_temp_c: 0.0,
     battery_heater_on: 0,
     tank_heater_on: 0,
+    battery_heater_mode: 0,
+    tank_heater_mode: 0,
     limit_flags: 0,
     event_count: 0,
     recorder_frames: 0,
@@ -91,6 +93,12 @@ impl TelemetryRecorder {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// Clear all recorded frames (used by CMD_CLEAR_RECORDER).
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.head = 0;
     }
 
     /// Copy stored frames with 'utc_s >= since_utc_s' in chronological order into 'out'.

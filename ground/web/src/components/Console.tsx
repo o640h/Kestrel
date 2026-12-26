@@ -11,7 +11,14 @@ import type { ConsoleRow, ConsoleState, Snapshot } from "../types";
 import type { Send } from "../useGround";
 import { ScrollArea } from "./ScrollArea";
 
-const HELP = ["PING", "TIME_SYNC", "DUMP_STORED [since, unix seconds]", "HELP, CLEAR"];
+const HELP = [
+  "PING",
+  "TIME_SYNC",
+  "DUMP_STORED [since, unix seconds]",
+  "SET_HEATER <battery|tank> <auto|on|off> [seconds]",
+  "CLEAR_RECORDER",
+  "HELP, CLEAR",
+];
 
 const MAX_RECALL = 100;
 
@@ -63,7 +70,7 @@ export function Console({ snapshot, send }: Props) {
   const submit = () => {
     const line = text.trim();
     if (!line) return;
-    const [word = "", arg, ...rest] = line.split(/\s+/);
+    const [word = "", ...args] = line.split(/\s+/);
     const cmd = word.toUpperCase();
     memory.typed.push(line);
     if (memory.typed.length > MAX_RECALL) memory.typed.shift();
@@ -73,10 +80,7 @@ export function Console({ snapshot, send }: Props) {
     setNotice(null);
     if (cmd === "CLEAR") return clear();
     if (cmd === "HELP") return setHelp(true);
-    const value = arg === undefined ? undefined : Number(arg);
-    if (rest.length || (value !== undefined && !Number.isFinite(value)))
-      return setNotice("Needs One Number At Most, Try HELP");
-    if (!send({ type: "command", cmd, arg_f64: value })) setNotice("Console Server Offline");
+    if (!send({ type: "command", cmd, args })) setNotice("Console Server Offline");
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

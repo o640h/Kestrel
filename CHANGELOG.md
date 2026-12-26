@@ -4,6 +4,8 @@
 
 ### Added
 
+- `SET_HEATER <battery|tank> <auto|on|off> [seconds]` and `CLEAR_RECORDER` telecommands in Rust `fsw` and the web console, with timed manual heater overrides (default 30 mins, auto-reverting on expiry or red temperature limits), `battery_heater_mode` / `tank_heater_mode` in `Housekeeping` and the Thermal panel, `(seq_id, cmd_id)` command deduplication, `FSW_STARTED` / `FSW_RESTORED` / `CMD_RECEIVED` / `CMD_REJECTED` events, and console command docs in `docs/Commands.md`.
+- Mission Elapsed Time (`MET`) readout in the web console top bar beside `UTC`, ticking in lockstep with the spacecraft clock across all views.
 - Recorder fill level (`recorder_frames` and `RECORDER_CAP = 512` in `protocol/packets.toml`), populated by Rust `fsw` in `Housekeeping` and wired into the web console's Radio panel and Systems Recorder chart.
 - Real last-pass snapshot on LIVE start outside contact: `world/run.py` now opens `ground` with telemetry, events, and ~1 hour of recorded history from the last real pass during warm-up so `LOS` counts genuinely from that pass instead of from app launch.
 - Web console: `ground/server.py` bridges `GroundLink` to the browser over WebSocket (20 Hz poll, 4 Hz JSON snapshots, loopback only), and `ground/web/` (Vite, React, TypeScript) renders it as Orbit, Systems, Attitude and Commands views with a WebGL globe, sparklines that break across missing data, and a command console. All derived values (orbit elements, look angles, passes, predicted position) are computed in Python; propulsion, attitude and planning panels show `—` until their phases.

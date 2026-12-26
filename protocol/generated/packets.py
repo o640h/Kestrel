@@ -21,6 +21,10 @@ EVENT_TANK_HEATER_OFF: int = 6
 EVENT_LIMIT_YELLOW: int = 10
 EVENT_LIMIT_RED: int = 11
 EVENT_LIMIT_CLEARED: int = 12
+EVENT_FSW_STARTED: int = 20
+EVENT_FSW_RESTORED: int = 21
+EVENT_CMD_RECEIVED: int = 22
+EVENT_CMD_REJECTED: int = 23
 LIMIT_BAT_SOC_YELLOW: int = 1
 LIMIT_BAT_SOC_RED: int = 2
 LIMIT_BAT_TEMP_YELLOW: int = 4
@@ -32,6 +36,13 @@ LIMIT_TANK_TEMP_RED: int = 128
 CMD_PING: int = 1
 CMD_TIME_SYNC: int = 2
 CMD_DUMP_STORED: int = 3
+CMD_SET_HEATER: int = 4
+CMD_CLEAR_RECORDER: int = 5
+HEATER_TARGET_BATTERY: int = 0
+HEATER_TARGET_TANK: int = 1
+HEATER_MODE_AUTO: int = 0
+HEATER_MODE_ON: int = 1
+HEATER_MODE_OFF: int = 2
 ACK_OK: int = 0
 ACK_REJECTED: int = 1
 ACK_UNKNOWN: int = 2
@@ -202,6 +213,8 @@ class Housekeeping:
     tank_temp_c: float
     battery_heater_on: int
     tank_heater_on: int
+    battery_heater_mode: int
+    tank_heater_mode: int
     limit_flags: int
     event_count: int
     recorder_frames: int
@@ -209,9 +222,9 @@ class Housekeeping:
     APID: ClassVar[int] = 3
     PACKET_ID: ClassVar[int] = 3
     PACKET_TYPE: ClassVar[int] = 0
-    PAYLOAD_SIZE: ClassVar[int] = 190
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 190
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddddIBddddddddBBIBH")
+    PAYLOAD_SIZE: ClassVar[int] = 192
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 192
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddddIBddddddddBBBBIBH")
 
     def encode(self, seq: int = 0) -> bytes:
         word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
@@ -245,6 +258,8 @@ class Housekeeping:
             self.tank_temp_c,
             self.battery_heater_on,
             self.tank_heater_on,
+            self.battery_heater_mode,
+            self.tank_heater_mode,
             self.limit_flags,
             self.event_count,
             self.recorder_frames,

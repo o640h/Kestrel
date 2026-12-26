@@ -63,7 +63,20 @@ COMMANDS = {
     "PING": p.CMD_PING,
     "TIME_SYNC": p.CMD_TIME_SYNC,
     "DUMP_STORED": p.CMD_DUMP_STORED,
+    "SET_HEATER": p.CMD_SET_HEATER,
+    "CLEAR_RECORDER": p.CMD_CLEAR_RECORDER,
 }
+_CMD_NAMES = {cmd_id: name for name, cmd_id in COMMANDS.items()}
+_HEATER_TARGETS = {
+    "battery": p.HEATER_TARGET_BATTERY,
+    "tank": p.HEATER_TARGET_TANK,
+}
+_HEATER_MODES = {
+    "auto": p.HEATER_MODE_AUTO,
+    "on": p.HEATER_MODE_ON,
+    "off": p.HEATER_MODE_OFF,
+}
+_MAX_HEATER_OVERRIDE_S = 86_400.0
 _SEVERITY = {p.SEV_INFO: "info", p.SEV_YELLOW: "yellow", p.SEV_RED: "red"}
 
 _LIMIT_NAMES = {
@@ -170,6 +183,20 @@ def format_event(ev: Event) -> str:
             colour = "Red" if ev.limit & _RED_LIMITS else "Yellow"
             cleared = " cleared" if ev.event_id == p.EVENT_LIMIT_CLEARED else ""
             return f"{colour} limit{cleared}: {name} {reading}"
+        case p.EVENT_FSW_STARTED:
+            return "Flight software started"
+        case p.EVENT_FSW_RESTORED:
+            if ev.value > 0.0 and math.isfinite(ev.value):
+                return f"Flight software restored after {ev.value:,.0f} s"
+            return "Flight software restored"
+        case p.EVENT_CMD_RECEIVED:
+            cmd_id = round(ev.value) if math.isfinite(ev.value) else -1
+            name = _CMD_NAMES.get(cmd_id, f"cmd {cmd_id}")
+            return f"Command accepted: {name}"
+        case p.EVENT_CMD_REJECTED:
+            cmd_id = round(ev.value) if math.isfinite(ev.value) else -1
+            name = _CMD_NAMES.get(cmd_id, f"cmd {cmd_id}")
+            return f"Command rejected: {name}"
     return f"Event {ev.event_id} ({ev.value:.2f})"
 
 
@@ -432,6 +459,12 @@ class ConsoleBridge:
                         entry.state = "ok"
                         if ack.cmd_id == p.CMD_TIME_SYNC:
                             entry.response = f"{ack.value:+,.0f} ms"
+                        elif ack.cmd_id == p.CMD_SET_HEATER:
+                            entry.response = (
+                                "Auto" if ack.value == 0.0 else f"Override {ack.value:,.0f} s"
+                            )
+                        elif ack.cmd_id == p.CMD_CLEAR_RECORDER:
+                            entry.response = f"{round(ack.value):,} Cleared"
                         else:
                             entry.response = "Acknowledged"
                     else:
@@ -468,7 +501,7 @@ class ConsoleBridge:
             msg = None
         match msg:
             case {"type": "command", "cmd": str(cmd)}:
-                self._command(cmd.strip().upper(), msg.get("arg_f64"))
+                self._command(cmd.strip().upper(), msg.get("arg_f64"), msg.get("args"))
             case {"type": "ctrl", "mode": "live" | "scenario" as mode}:
                 self._set_mode(mode)
             case {"type": "ctrl", "warp": int(warp)} if warp in WARPS and warp is not True:
@@ -485,12 +518,55 @@ class ConsoleBridge:
         self.console.append(entry)
         return entry
 
-    def _command(self, cmd: str, arg: object) -> None:
+    def _command(self, cmd: str, arg: object, args: object = None) -> None:
         if cmd not in COMMANDS:
             self._log(cmd, "error", "Unknown Command")
             return
+
+        if args is not None:
+            if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+                self._log(cmd, "error", "Arguments Must Be Text")
+                return
+            raw_args: list[str] = args
+        else:
+            raw_args = []
+
+        if cmd == "SET_HEATER":
+            self._command_set_heater(raw_args)
+            return
+
+        if cmd == "CLEAR_RECORDER":
+            if raw_args or arg is not None:
+                self._log(cmd, "error", "Takes No Arguments")
+                return
+            if self.error is not None:
+                self._log(cmd, "error", "World Process Stopped")
+                return
+            if self.link.contact_station is None:
+                self._log(cmd, "no_contact", "No Contact")
+                return
+            if self.link.dumping:
+                self._log(cmd, "error", "Download Already Running")
+                return
+            seq_id = self.link.send_command(p.CMD_CLEAR_RECORDER)
+            self._log(cmd, "pending").seq_id = seq_id
+            return
+
         value: float | None = None
-        if arg is not None:
+        if raw_args:
+            if len(raw_args) > 1:
+                self._log(cmd, "error", "Needs One Number At Most")
+                return
+            try:
+                parsed = float(raw_args[0])
+            except ValueError:
+                self._log(cmd, "error", "Argument Must Be A Number")
+                return
+            if not abs(parsed) < 1e15:
+                self._log(cmd, "error", "Argument Must Be A Number")
+                return
+            value = parsed
+        elif arg is not None:
             # Written this way round so that NaN is refused too
             if not isinstance(arg, int | float) or isinstance(arg, bool) or not abs(arg) < 1e15:
                 self._log(cmd, "error", "Argument Must Be A Number")
@@ -514,6 +590,40 @@ class ConsoleBridge:
         if cmd == "TIME_SYNC" and value is None:
             value = self._clock_utc_s if self._clock_utc_s is not None else self._now_utc_s()
         seq_id = self.link.send_command(COMMANDS[cmd], arg_f64=value or 0.0)
+        self._log(text, "pending").seq_id = seq_id
+
+    def _command_set_heater(self, args: list[str]) -> None:
+        text = " ".join(["SET_HEATER", *args])
+        if len(args) not in (2, 3):
+            self._log(text, "error", "Usage: SET_HEATER <battery|tank> <auto|on|off> [seconds]")
+            return
+        target_name, mode_name = args[0].lower(), args[1].lower()
+        target = _HEATER_TARGETS.get(target_name)
+        mode = _HEATER_MODES.get(mode_name)
+        if target is None or mode is None:
+            self._log(text, "error", "Usage: SET_HEATER <battery|tank> <auto|on|off> [seconds]")
+            return
+        duration_s = 0.0
+        if len(args) == 3:
+            if mode == p.HEATER_MODE_AUTO:
+                self._log(text, "error", "Auto Mode Takes No Duration")
+                return
+            try:
+                duration_s = float(args[2])
+            except ValueError:
+                self._log(text, "error", "Duration Must Be Seconds")
+                return
+            if not (1.0 <= duration_s <= _MAX_HEATER_OVERRIDE_S):
+                self._log(text, "error", "Duration Must Be 1 to 86400 s")
+                return
+        if self.error is not None:
+            self._log(text, "error", "World Process Stopped")
+            return
+        if self.link.contact_station is None:
+            self._log(text, "no_contact", "No Contact")
+            return
+        arg_u64 = (target << 8) | mode
+        seq_id = self.link.send_command(p.CMD_SET_HEATER, arg_u64=arg_u64, arg_f64=duration_s)
         self._log(text, "pending").seq_id = seq_id
 
     def _set_mode(self, mode: RunMode) -> None:
@@ -664,6 +774,11 @@ class ConsoleBridge:
                 "dumping": link.dumping,
                 "mission_name": self.mission.name,
                 "utc_s": now_utc_s,
+                "met_s": (
+                    max(0.0, now_utc_s - self.mission.insertion_epoch.timestamp())
+                    if now_utc_s is not None
+                    else None
+                ),
                 # Age in spacecraft time: at 100x, 30 s at the desk is 50 min in orbit
                 "hk_age_s": max(0.0, now_utc_s - fix.utc_s) if fix and now_utc_s else None,
                 "error": self.error,

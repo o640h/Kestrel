@@ -22,6 +22,10 @@ EVENT_TANK_HEATER_OFF = ["u16", 6]
 EVENT_LIMIT_YELLOW = ["u16", 10]
 EVENT_LIMIT_RED = ["u16", 11]
 EVENT_LIMIT_CLEARED = ["u16", 12]
+EVENT_FSW_STARTED = ["u16", 20]
+EVENT_FSW_RESTORED = ["u16", 21]
+EVENT_CMD_RECEIVED = ["u16", 22]
+EVENT_CMD_REJECTED = ["u16", 23]
 
 # limit_flags bitmasks
 LIMIT_BAT_SOC_YELLOW = ["u32", 1]     # 1 << 0 (<0.30)
@@ -37,6 +41,14 @@ LIMIT_TANK_TEMP_RED = ["u32", 128]    # 1 << 7 (<-10 / >50 C)
 CMD_PING = ["u16", 1]
 CMD_TIME_SYNC = ["u16", 2]
 CMD_DUMP_STORED = ["u16", 3]
+CMD_SET_HEATER = ["u16", 4]       # arg_u64 = (target << 8) | mode
+CMD_CLEAR_RECORDER = ["u16", 5]
+
+HEATER_TARGET_BATTERY = ["u8", 0]
+HEATER_TARGET_TANK = ["u8", 1]
+HEATER_MODE_AUTO = ["u8", 0]
+HEATER_MODE_ON = ["u8", 1]
+HEATER_MODE_OFF = ["u8", 2]
 
 ACK_OK = ["u8", 0]
 ACK_REJECTED = ["u8", 1]
@@ -114,6 +126,8 @@ fields = [
     ["tank_temp_c", "f64"],
     ["battery_heater_on", "u8"],
     ["tank_heater_on", "u8"],
+    ["battery_heater_mode", "u8"],
+    ["tank_heater_mode", "u8"],
     ["limit_flags", "u32"],
     ["event_count", "u8"],
     ["recorder_frames", "u16"],
