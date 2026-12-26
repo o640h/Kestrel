@@ -161,7 +161,7 @@ class GroundLink:
         self._dump_hk_only = hk_only
         self._dump_page_hk = 0
         self._dump_page_ev = 0
-        self._dump_page_max_utc = since_utc
+        self._dump_page_max_utc = 0.0  # moved only by frames received, not by the time asked for
         self._dump_sent_mono = time.monotonic()
         self._dump_seq_id = self.send_command(
             CMD_DUMP_STORED,
