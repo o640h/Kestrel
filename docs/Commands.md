@@ -69,3 +69,6 @@ Type anywhere on the page. Commands only reach the spacecraft during a pass.
 just run           # terminal 1: server on 8765
 just dev-web       # terminal 2: hot-reloading page on http://localhost:5173
 ```
+
+Colours are variables at the top of `ground/web/src/styles.css`. The centre panel and globe use the `--globe-*` ones.
+Saving the file updates the page on 5173 straight away, globe included.

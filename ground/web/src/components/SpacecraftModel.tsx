@@ -28,28 +28,28 @@ export function SpacecraftModel() {
         </text>
         <path
           d="M748.6 693.5L781.2 702.8L782.1 670.7L749.4 661.5Z"
-          fill="#1c1d1d"
+          fill="#181919"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M797.9 692.5L781.2 702.8L782.1 670.7L798.9 660.6Z"
-          fill="#1c1d1d"
+          fill="#181919"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M766.4 651.6L749.4 661.5L782.1 670.7L798.9 660.6Z"
-          fill="#1c1d1d"
+          fill="#181919"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M595.5 878.1L950.3 894.9L595.8 938.5Z"
-          fill="#2b2b2b"
+          fill="#272727"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
@@ -63,21 +63,21 @@ export function SpacecraftModel() {
         />
         <path
           d="M595.4 869.0L950.8 885.7L950.3 894.9L595.5 878.1Z"
-          fill="#2b2b2b"
+          fill="#272727"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M950.8 885.7L1123.6 750.5L1122.8 758.9L950.3 894.9Z"
-          fill="#2b2b2b"
+          fill="#272727"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M349.6 792.5L257.4 671.5L352.6 849.9Z"
-          fill="#2b2b2b"
+          fill="#272727"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
@@ -91,14 +91,14 @@ export function SpacecraftModel() {
         />
         <path
           d="M349.2 783.8L256.9 663.5L257.4 671.5L349.6 792.5Z"
-          fill="#2b2b2b"
+          fill="#272727"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M349.2 783.8L595.4 869.0L595.8 938.5L352.6 849.9Z"
-          fill="#1e1e1e"
+          fill="#1a1a1a"
           stroke="#8a9294"
           strokeWidth="1"
           strokeLinejoin="round"
@@ -119,7 +119,7 @@ export function SpacecraftModel() {
         />
         <path
           d="M349.2 783.8L595.4 869.0L950.8 885.7L1123.6 750.5L463.1 568.1L256.9 663.5Z"
-          fill="#242425"
+          fill="#202021"
           stroke="#9aa3a5"
           strokeWidth="1"
         />
@@ -151,42 +151,42 @@ export function SpacecraftModel() {
         />
         <path
           d="M820.8 689.7L845.1 696.5L845.7 679.7L821.4 673.0Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M870.4 680.5L845.1 696.5L845.7 679.7L871.1 664.0Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M847.0 657.4L821.4 673.0L845.7 679.7L871.1 664.0Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M450.1 824.1L474.7 832.6L474.2 814.3L449.5 805.9Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M777.5 654.9L474.7 832.6L474.2 814.3L778.0 638.6Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
         />
         <path
           d="M754.9 632.4L449.5 805.9L474.2 814.3L778.0 638.6Z"
-          fill="#222323"
+          fill="#1e1f1f"
           stroke="#a7b0b2"
           strokeWidth="1"
           strokeLinejoin="round"
@@ -208,28 +208,28 @@ export function SpacecraftThumbnail() {
     <svg width="484" height="230" role="img" aria-label="Spacecraft geometry, not live attitude">
       <path
         d="M277.1 95.8L286.5 98.7L286.8 89.5L277.3 86.6Z"
-        fill="#1c1d1d"
+        fill="#181919"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M291.4 95.5L286.5 98.7L286.8 89.5L291.7 86.3Z"
-        fill="#1c1d1d"
+        fill="#181919"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M282.2 83.5L277.3 86.6L286.8 89.5L291.7 86.3Z"
-        fill="#1c1d1d"
+        fill="#181919"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M232.6 154.2L335.4 159.5L232.7 171.4Z"
-        fill="#2f2f2f"
+        fill="#2b2b2b"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
@@ -243,21 +243,21 @@ export function SpacecraftThumbnail() {
       />
       <path
         d="M232.5 151.7L335.6 156.9L335.4 159.5L232.6 154.2Z"
-        fill="#2f2f2f"
+        fill="#2b2b2b"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M335.6 156.9L385.9 114.8L385.7 117.2L335.4 159.5Z"
-        fill="#2f2f2f"
+        fill="#2b2b2b"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M161.2 127.6L134.3 89.9L162.1 144.0Z"
-        fill="#2f2f2f"
+        fill="#2b2b2b"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
@@ -271,14 +271,14 @@ export function SpacecraftThumbnail() {
       />
       <path
         d="M161.1 125.2L134.1 87.6L134.3 89.9L161.2 127.6Z"
-        fill="#2f2f2f"
+        fill="#2b2b2b"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M161.1 125.2L232.5 151.7L232.7 171.4L162.1 144.0Z"
-        fill="#1e1e1e"
+        fill="#1a1a1a"
         stroke="#8a9294"
         strokeWidth="0.8"
         strokeLinejoin="round"
@@ -299,7 +299,7 @@ export function SpacecraftThumbnail() {
       />
       <path
         d="M161.1 125.2L232.5 151.7L335.6 156.9L385.9 114.8L194.0 57.7L134.1 87.6Z"
-        fill="#1e1e1e"
+        fill="#1a1a1a"
         stroke="#9aa3a5"
         strokeWidth="0.8"
       />
@@ -331,42 +331,42 @@ export function SpacecraftThumbnail() {
       />
       <path
         d="M298.1 95.8L305.1 97.9L305.3 93.1L298.2 91.0Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M312.5 92.9L305.1 97.9L305.3 93.1L312.7 88.2Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M305.7 86.1L298.2 91.0L305.3 93.1L312.7 88.2Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M190.4 137.7L197.5 140.4L197.4 135.1L190.2 132.5Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M285.5 84.9L197.5 140.4L197.4 135.1L285.6 80.2Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"
       />
       <path
         d="M278.9 78.3L190.2 132.5L197.4 135.1L285.6 80.2Z"
-        fill="#222323"
+        fill="#1e1f1f"
         stroke="#a7b0b2"
         strokeWidth="0.8"
         strokeLinejoin="round"

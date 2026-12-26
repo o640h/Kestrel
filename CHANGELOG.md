@@ -20,6 +20,7 @@
 
 ### Changed
 
+- Web console greys are slightly darker, and the globe takes its colours from the `--globe-*` variables in `styles.css`, which update live under `just dev-web`.
 - Limit events are now one per limit and carry the reading that crossed it (`limit` field in the `Event` packet), so two limits tripping in the same second are both reported.
 - The onboard event log drops routine events before alarms when full, with half the log kept for the newest events either way.
 - `just check` runs `pyright` over the Python code.

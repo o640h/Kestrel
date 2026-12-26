@@ -8,7 +8,6 @@ const DEG = Math.PI / 180;
 const CAMERA_R = 5.1;
 /** Screen radius of the Earth's edge, in the shader's units. */
 const EDGE = Math.tan(Math.asin(1 / CAMERA_R));
-const BG = 30; // matches --panel
 const RIPPLE_S = 3.2;
 const RIPPLE_DEG = 6.5;
 /** Movement too small to see, in CSS pixels. Skipping it saves most of the work at 1x. */
@@ -29,6 +28,7 @@ in vec2 a;void main(){gl_Position=vec4(a,0,1);}`;
 const EARTH_FS = `#version 300 es
 precision highp float;
 uniform vec2 c;uniform float k;uniform vec3 E,N,F,sun;uniform sampler2D t;
+uniform vec3 sea,land,mountains,valleys,coast,air;
 out vec4 color;
 const float PI=3.14159265;
 const float RIM=1.004;
@@ -38,15 +38,14 @@ vec2 uv(vec3 n){return vec2(atan(n.y,n.x)/(2.*PI)+.5,.5-asin(clamp(n.z,-1.,1.))/
 vec3 surf(vec3 n){
   vec3 s=textureGrad(t,uv(n),gx,gy).rgb;
   float l=smoothstep(.4,.6,s.r);
-  vec3 sea=vec3(${BG}.)/255.;
-  vec3 col=vec3(${BG + 10}.)/255.;
+  vec3 col=land;
   float v=s.g-.7843;
   float m=smoothstep(.004,.085,abs(v))*l;
-  col=mix(col,v>0.?vec3(150.,160.,164.)/255.:vec3(16.,17.,18.)/255.,(v>0.?.15:.45)*m);
+  col=mix(col,v>0.?mountains:valleys,(v>0.?.15:.45)*m);
   col*=mix(.88,1.1,smoothstep(-.45,.55,dot(n,sun)));
   col=mix(sea,col,l);
   float e=1.-abs(s.r*2.-1.);
-  return mix(col,vec3(120.,147.,155.)/255.,.24*smoothstep(.1,.9,e));
+  return mix(col,coast,.24*smoothstep(.1,.9,e));
 }
 vec4 ray(vec2 q){
   vec3 o=F*${CAMERA_R};
@@ -58,7 +57,7 @@ vec4 ray(vec2 q){
   if(b*b-cc+RIM*RIM>0.){
     vec3 n=normalize(o-d*b);
     float a=.46*mix(.10,1.,smoothstep(-.3,.25,dot(n,sun)));
-    return vec4(vec3(104.,146.,160.)/255.*a,a);
+    return vec4(air*a,a);
   }
   return vec4(0.);
 }
@@ -92,8 +91,8 @@ void main(){
   gl_Position=o<.01?vec4(2,2,0,1):vec4(q/sz*2.-1.,0,1);
 }`;
 const LIGHT_FS = `#version 300 es
-precision mediump float;in float o;out vec4 color;
-void main(){float a=o*.5;color=vec4(vec3(148.,184.,196.)/255.*a,a);}`;
+precision mediump float;in float o;uniform vec3 lights;out vec4 color;
+void main(){float a=o*.5;color=vec4(lights*a,a);}`;
 
 /** Unpacks lights.bin: longitude, latitude and brightness for each light, as 16-bit fractions. */
 function lightPoints(packed: Uint16Array): Float32Array<ArrayBuffer> {
@@ -116,7 +115,11 @@ interface Program {
   uniforms: Record<string, WebGLUniformLocation | null>;
 }
 
-const UNIFORMS = ["c", "sz", "k", "ps", "E", "N", "F", "sun"];
+/** Colours set by the --globe-* variables in styles.css. */
+const SURFACE = ["sea", "land", "mountains", "valleys", "coast", "air", "lights"] as const;
+const LINES = ["grid", "orbit"] as const;
+
+const UNIFORMS = ["c", "sz", "k", "ps", "E", "N", "F", "sun", ...SURFACE];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Least distance between the lines of two names, in pixels. */
@@ -132,6 +135,10 @@ export class Globe {
   private readonly earth: Program;
   private readonly lights: Program;
   private readonly lightCount: number;
+  private surfaceColours: Record<string, Vec3> = {};
+  private lineColours = { grid: "", orbit: "" };
+  /** The variables as last read, to tell whether any has been edited. */
+  private palette = "";
   /** What was last drawn, to tell whether anything has visibly moved. */
   private drawn = { lat: NaN, lon: NaN, sun: [0, 0, 0] as Vec3, craft: [0, 0, 0] as Vec3, key: "" };
 
@@ -164,6 +171,26 @@ export class Globe {
     this.earth = this.program(QUAD_VS, EARTH_FS, new Float32Array([-1, -1, 3, -1, -1, 3]), 2);
     this.lights = this.program(LIGHT_VS, LIGHT_FS, points, 4);
     this.lightCount = points.length / 4;
+    this.readColours();
+  }
+
+  /** Takes the colours from styles.css, and says whether they have changed. */
+  private readColours(): boolean {
+    const style = getComputedStyle(this.surface);
+    const read = (name: string) => style.getPropertyValue(`--globe-${name}`).trim();
+    const palette = [...SURFACE, ...LINES].map(read).join(";");
+    if (palette === this.palette) return false;
+    this.palette = palette;
+    // Painting a pixel turns any CSS colour into plain red, green and blue
+    const g = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!;
+    for (const name of SURFACE) {
+      g.fillStyle = read(name);
+      g.fillRect(0, 0, 1, 1);
+      const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+      this.surfaceColours[name] = [r! / 255, gr! / 255, b! / 255];
+    }
+    this.lineColours = { grid: read("grid"), orbit: read("orbit") };
+    return true;
   }
 
   private program(
@@ -218,7 +245,9 @@ export class Globe {
       Math.hypot(craft[0] - last.craft[0], craft[1] - last.craft[1], craft[2] - last.craft[2]) *
         radius >
       STILL_PX;
-    const surfaceDue = resized || turned || Number.isNaN(last.lat);
+    // While developing, edits to styles.css show at once
+    const recoloured = import.meta.env.DEV && this.readColours();
+    const surfaceDue = recoloured || resized || turned || Number.isNaN(last.lat);
     const rippling = !!contact && !calm.matches;
     if (!surfaceDue && !flown && !rippling) return;
     last.key = key;
@@ -326,6 +355,7 @@ export class Globe {
       gl.uniform3f(u.N!, ...N);
       gl.uniform3f(u.F!, ...F);
       gl.uniform3f(u.sun!, ...sun);
+      for (const name of SURFACE) gl.uniform3f(u[name] ?? null, ...this.surfaceColours[name]!);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.enableVertexAttribArray(attribute);
       gl.vertexAttribPointer(attribute, size, gl.FLOAT, false, 0, 0);
@@ -350,7 +380,7 @@ export class Globe {
       }
       g.stroke();
     };
-    g.strokeStyle = "#6f929c";
+    g.strokeStyle = this.lineColours.grid;
     g.lineWidth = 0.6;
     for (let lat = -60; lat < 90; lat += 30) curve((i) => onSphere(lat, i * 3 - 180), !lat);
     for (let lon = -180; lon < 180; lon += 30) curve((i) => onSphere(i * 1.5 - 90, lon), !lon);
@@ -362,7 +392,7 @@ export class Globe {
     const g = this.ctx;
     const n = trail.length / 3;
     const RUN = 4; // points that share one opacity
-    g.strokeStyle = "#7897a0";
+    g.strokeStyle = this.lineColours.orbit;
     g.lineWidth = 1.4;
     g.lineJoin = "round";
     for (let i = 0; i < n - 1; i += RUN) {
