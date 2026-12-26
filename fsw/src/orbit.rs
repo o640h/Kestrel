@@ -57,4 +57,29 @@ impl OrbitTracker {
         });
         (self.orbit_num, period_s)
     }
+
+    pub(crate) const fn snapshot(&self) -> OrbitSnapshot {
+        OrbitSnapshot {
+            orbit_num: self.orbit_num,
+            prev_sample: self.prev_sample,
+            last_asc_node_s: self.last_asc_node_s,
+            measured_period_s: self.measured_period_s,
+        }
+    }
+
+    pub(crate) const fn from_snapshot(s: OrbitSnapshot) -> Self {
+        Self {
+            orbit_num: if s.orbit_num == 0 { 1 } else { s.orbit_num },
+            prev_sample: s.prev_sample,
+            last_asc_node_s: s.last_asc_node_s,
+            measured_period_s: s.measured_period_s,
+        }
+    }
+}
+
+pub(crate) struct OrbitSnapshot {
+    pub orbit_num: u32,
+    pub prev_sample: Option<(f64, f64)>,
+    pub last_asc_node_s: Option<f64>,
+    pub measured_period_s: Option<f64>,
 }

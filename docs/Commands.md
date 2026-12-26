@@ -50,6 +50,14 @@ To run the world by itself:
 
 ```bash
 uv run python -m world.run --mode scenario --warp 100 --port 9002 --no-radio-gate
+uv run python -m world.run --mode live --state-dir .kestrel    # custom LIVE save directory
+uv run python -m world.run --mode live --no-save               # skip loading/saving LIVE state
+```
+
+LIVE mode saves its state on exit into `.kestrel/` (`live_state.json` and `fsw_state_<tick>.bin`) and catches up automatically on restart. To wipe the saved session and start fresh:
+
+```bash
+rm -rf .kestrel
 ```
 
 ## Console commands

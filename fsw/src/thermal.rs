@@ -158,4 +158,33 @@ impl HeaterController {
     pub const fn tank_mode(&self) -> HeaterMode {
         self.tank_mode
     }
+
+    pub(crate) const fn parts(&self) -> (bool, bool, HeaterMode, HeaterMode, u32, u32) {
+        (
+            self.battery_on,
+            self.tank_on,
+            self.battery_mode,
+            self.tank_mode,
+            self.battery_override_ticks,
+            self.tank_override_ticks,
+        )
+    }
+
+    pub(crate) const fn from_parts(
+        battery_on: bool,
+        tank_on: bool,
+        battery_mode: HeaterMode,
+        tank_mode: HeaterMode,
+        battery_override_ticks: u32,
+        tank_override_ticks: u32,
+    ) -> Self {
+        Self {
+            battery_on,
+            tank_on,
+            battery_mode,
+            tank_mode,
+            battery_override_ticks,
+            tank_override_ticks,
+        }
+    }
 }

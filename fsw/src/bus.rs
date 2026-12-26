@@ -1,8 +1,8 @@
 use crate::events::{
     EVENT_BAT_HEATER_OFF, EVENT_BAT_HEATER_ON, EVENT_CMD_RECEIVED, EVENT_CMD_REJECTED,
-    EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT, EVENT_FSW_STARTED, EVENT_LIMIT_CLEARED,
-    EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF, EVENT_TANK_HEATER_ON, EventLog,
-    SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
+    EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT, EVENT_FSW_RESTORED, EVENT_FSW_STARTED,
+    EVENT_LIMIT_CLEARED, EVENT_LIMIT_RED, EVENT_LIMIT_YELLOW, EVENT_TANK_HEATER_OFF,
+    EVENT_TANK_HEATER_ON, EventLog, SEV_INFO, SEV_RED, SEV_YELLOW, TickEvents,
 };
 use crate::limits::{self, LIMIT_BAT_TEMP_RED, LIMIT_TANK_TEMP_RED, LimitMonitor, RED_MASK};
 use crate::orbit::OrbitTracker;
@@ -24,16 +24,17 @@ pub struct StepOutput {
 
 /// Core onboard flight software state (no networking, zero heap allocation).
 pub struct FlightSoftware {
-    epoch_s: f64,
-    steps_executed: u64,
-    orbit: OrbitTracker,
-    prev_in_eclipse: Option<bool>,
-    heaters: HeaterController,
-    limits: LimitMonitor,
-    event_log: EventLog,
-    recorder: TelemetryRecorder,
-    last_reply: Option<(u64, StepOutput)>,
-    last_cmd: Option<(u32, u16, CommandAck)>,
+    pub(crate) epoch_s: f64,
+    pub(crate) steps_executed: u64,
+    pub(crate) orbit: OrbitTracker,
+    pub(crate) prev_in_eclipse: Option<bool>,
+    pub(crate) heaters: HeaterController,
+    pub(crate) limits: LimitMonitor,
+    pub(crate) event_log: EventLog,
+    pub(crate) recorder: TelemetryRecorder,
+    pub(crate) last_reply: Option<(u64, StepOutput)>,
+    pub(crate) last_cmd: Option<(u32, u16, CommandAck)>,
+    pending_restored_away_s: Option<f64>,
 }
 
 impl FlightSoftware {
@@ -50,7 +51,48 @@ impl FlightSoftware {
             recorder: TelemetryRecorder::new(),
             last_reply: None,
             last_cmd: None,
+            pending_restored_away_s: None,
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) const fn from_state_parts(
+        epoch_s: f64,
+        steps_executed: u64,
+        orbit: OrbitTracker,
+        prev_in_eclipse: Option<bool>,
+        heaters: HeaterController,
+        limits: LimitMonitor,
+        event_log: EventLog,
+        recorder: TelemetryRecorder,
+        last_reply: Option<(u64, StepOutput)>,
+        last_cmd: Option<(u32, u16, CommandAck)>,
+    ) -> Self {
+        Self {
+            epoch_s,
+            steps_executed,
+            orbit,
+            prev_in_eclipse,
+            heaters,
+            limits,
+            event_log,
+            recorder,
+            last_reply,
+            last_cmd,
+            pending_restored_away_s: None,
+        }
+    }
+
+    /// Arm a one-shot EVENT_FSW_RESTORED to emit on the next step() after restoring from disk.
+    pub fn arm_restored_event(&mut self, away_s: f64) {
+        if away_s.is_finite() && away_s >= 1.0 {
+            self.pending_restored_away_s = Some(away_s);
+        }
+    }
+
+    #[must_use]
+    pub fn last_tick(&self) -> Option<u64> {
+        self.last_reply.map(|(tick, _)| tick)
     }
 
     #[must_use]
@@ -255,7 +297,10 @@ impl FlightSoftware {
             .update(sensor.utc_s, sensor.lat_deg, sensor.alt_m);
         let mut events = TickEvents::new(sensor.tick, sensor.utc_s);
         if self.steps_executed == 1 {
-            events.push(EVENT_FSW_STARTED, SEV_INFO, 0.0);
+            let away_s = self.pending_restored_away_s.take().unwrap_or(0.0);
+            events.push(EVENT_FSW_STARTED, SEV_INFO, away_s);
+        } else if let Some(away_s) = self.pending_restored_away_s.take() {
+            events.push(EVENT_FSW_RESTORED, SEV_INFO, away_s);
         }
 
         // 1. Eclipse transitions

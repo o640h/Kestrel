@@ -18,11 +18,11 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
 - [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
 - [x] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
-- [ ] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
+- [x] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 
 ## Next up
 
-- Add `fsw` state save/restore and LIVE exit snapshots with catch-up on restart (Step 3.6b) to complete Phase 3.
+- **Phase 4: Air & Drag** (after committing Phase 3).
 
 ## Notes for later
 

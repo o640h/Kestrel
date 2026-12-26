@@ -11,13 +11,21 @@ from pathlib import Path
 from protocol.generated.packets import CMD_DUMP_STORED, Command, Event, Housekeeping, decode_any
 from world.link import FswLink
 from world.sim import MissionConfig, RunMode, Simulation, start_live_session
+from world.snapshot import DEFAULT_STATE_DIR, restore_live_session, save_live_snapshot
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 TICK_LOOP_HZ = 20.0
 
 
-def _start_session(config: MissionConfig, mode: RunMode) -> tuple[Simulation, FswLink]:
+def _start_session(
+    config: MissionConfig,
+    mode: RunMode,
+    state_dir: Path | None = DEFAULT_STATE_DIR,
+) -> tuple[Simulation, FswLink]:
     if mode == "live":
+        if state_dir is not None:
+            sim, fsw, _ = restore_live_session(config, state_dir=state_dir)
+            return sim, fsw
         return start_live_session(config)
     sim = Simulation(config, mode="scenario")
     fsw = FswLink(
@@ -81,6 +89,7 @@ def run_world(
     port: int = 9002,
     idle_timeout_s: float = 0.0,
     radio_gated: bool = True,
+    state_dir: Path | None = DEFAULT_STATE_DIR,
 ) -> None:
     """Run world + Rust fsw and serve CCSDS telemetry over loopback UDP to ground.
 
@@ -101,7 +110,7 @@ def run_world(
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    sim, fsw = _start_session(config, mode)
+    sim, fsw = _start_session(config, mode, state_dir=state_dir)
     print(f"READY {bound_port}", flush=True)
 
     ground_addr: tuple[str, int] | None = None
@@ -172,11 +181,16 @@ def run_world(
                         except ValueError:
                             pass
                     elif cmd == "mode" and len(parts) > 2 and parts[2] in ("live", "scenario"):
+                        if mode == "live" and state_dir is not None:
+                            try:
+                                save_live_snapshot(sim, fsw, state_dir)
+                            except OSError:
+                                pass
                         mode = "live" if parts[2] == "live" else "scenario"
                         warp = 1 if mode == "live" else 100
                         session_id = (session_id + 1) & 0xFFFF_FFFF
                         fsw.close()
-                        sim, fsw = _start_session(config, mode)
+                        sim, fsw = _start_session(config, mode, state_dir=state_dir)
                         prev_contact_token = _contact_token()
                         step_accum = 0.0
                         _send_snapshot()
@@ -241,8 +255,14 @@ def run_world(
 
             time.sleep(1.0 / TICK_LOOP_HZ)
     finally:
-        fsw.close()
-        sock.close()
+        try:
+            if mode == "live" and state_dir is not None:
+                save_live_snapshot(sim, fsw, state_dir)
+        except OSError:
+            pass
+        finally:
+            fsw.close()
+            sock.close()
 
 
 def main() -> None:
@@ -262,6 +282,17 @@ def main() -> None:
         help="Disable pass contact gating (stream telemetry continuously)",
     )
     parser.add_argument("--mission", type=Path, default=DEFAULT_MISSION)
+    parser.add_argument(
+        "--state-dir",
+        type=Path,
+        default=DEFAULT_STATE_DIR,
+        help="Directory for LIVE save/restore snapshots",
+    )
+    parser.add_argument(
+        "--no-save",
+        action="store_true",
+        help="Disable LIVE snapshot load and save",
+    )
     args = parser.parse_args()
 
     config = MissionConfig.from_file(args.mission)
@@ -272,6 +303,7 @@ def main() -> None:
         port=args.port,
         idle_timeout_s=args.idle_timeout,
         radio_gated=not args.no_radio_gate,
+        state_dir=None if args.no_save else args.state_dir,
     )
 
 

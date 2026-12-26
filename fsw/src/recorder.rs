@@ -121,4 +121,16 @@ impl TelemetryRecorder {
         }
         written
     }
+
+    pub(crate) const fn parts(&self) -> (&[Housekeeping; RECORDER_CAP], usize, usize) {
+        (&self.entries, self.len, self.head)
+    }
+
+    pub(crate) const fn from_parts(
+        entries: [Housekeeping; RECORDER_CAP],
+        len: usize,
+        head: usize,
+    ) -> Self {
+        Self { entries, len, head }
+    }
 }

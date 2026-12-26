@@ -4,6 +4,7 @@
 
 ### Added
 
+- Atomic LIVE save/restore & catch-up (`fsw/src/state.rs`, `world/snapshot.py`): `fsw` writes its own CRC32-checked binary state (`.kestrel/fsw_state.bin`, zero heap after startup) and `world` writes `.kestrel/live_state.json` at the exact same tick on exit or mode switch, with headless 1 s lockstep catch-up (up to 12 hours, with progress output for long gaps), `EVENT_FSW_RESTORED`, and clean fallback to warm-up on corrupt/old/mismatched saves.
 - `SET_HEATER <battery|tank> <auto|on|off> [seconds]` and `CLEAR_RECORDER` telecommands in Rust `fsw` and the web console, with timed manual heater overrides (default 30 mins, auto-reverting on expiry or red temperature limits), `battery_heater_mode` / `tank_heater_mode` in `Housekeeping` and the Thermal panel, `(seq_id, cmd_id)` command deduplication, `FSW_STARTED` / `FSW_RESTORED` / `CMD_RECEIVED` / `CMD_REJECTED` events, and console command docs in `docs/Commands.md`.
 - Mission Elapsed Time (`MET`) readout in the web console top bar beside `UTC`, ticking in lockstep with the spacecraft clock across all views.
 - Recorder fill level (`recorder_frames` and `RECORDER_CAP = 512` in `protocol/packets.toml`), populated by Rust `fsw` in `Housekeeping` and wired into the web console's Radio panel and Systems Recorder chart.

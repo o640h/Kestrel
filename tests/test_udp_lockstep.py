@@ -322,7 +322,7 @@ def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> N
 def test_three_process_world_fsw_ground_ccsds_stream() -> None:
     """Separate world, Rust fsw, and ground processes stream CCSDS telemetry over UDP."""
     with GroundLink(
-        Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False
+        Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False, save_state=False
     ) as ground:
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
@@ -452,7 +452,9 @@ def test_full_512_frame_recorder_dump_transfers_every_frame() -> None:
 @pytest.mark.integration
 def test_ground_link_live_paged_dump_recovers_full_512_frame_history() -> None:
     """GroundLink in LIVE mode downloads all pages from the 512-frame recorder alongside live HK."""
-    with GroundLink(Path("missions/sso.toml"), mode="live", radio_gated=False) as ground:
+    with GroundLink(
+        Path("missions/sso.toml"), mode="live", radio_gated=False, save_state=False
+    ) as ground:
         deadline = time.monotonic() + 8.0
         while time.monotonic() < deadline:
             ground.poll()

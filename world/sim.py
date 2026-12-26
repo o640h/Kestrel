@@ -181,10 +181,10 @@ class Simulation:
             tank_temp_c=self.thermal.tank_c,
         )
 
-    def attach_fsw(self, fsw: FswLink) -> Housekeeping:
-        """Attach an FswLink and exchange the initial tick 0 Housekeeping packet."""
+    def attach_fsw(self, fsw: FswLink, sync: bool = True) -> Housekeeping | None:
+        """Attach an FswLink and optionally exchange an initial Housekeeping packet."""
         self._fsw = fsw
-        return self.sync_fsw()
+        return self.sync_fsw() if sync else self.last_hk
 
     def sync_fsw(self) -> Housekeeping:
         """Exchange an initial sensor/housekeeping tick with fsw at the current state."""
@@ -290,6 +290,8 @@ def start_live_session(
     config: MissionConfig,
     target_utc: datetime | None = None,
     warmup_orbits: int = 5,
+    state_dir: Path | None = None,
+    away_s: float = 0.0,
 ) -> tuple[Simulation, FswLink]:
     """Start a LIVE Simulation + Rust fsw pair warmed up headless to target_utc.
 
@@ -307,6 +309,8 @@ def start_live_session(
     fsw = FswLink(
         epoch_s=config.insertion_epoch.timestamp(),
         start_orbit=sim.start_orbit,
+        state_dir=state_dir,
+        away_s=away_s,
     )
     try:
         sim.attach_fsw(fsw)

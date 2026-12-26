@@ -630,6 +630,9 @@ def test_format_lifecycle_and_command_events() -> None:
     assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 0.0)) == (
         "Flight software started"
     )
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 108_000.0)) == (
+        "Flight software started after 108,000 s away"
+    )
     assert format_event(Event(1, 100.0, p.EVENT_FSW_RESTORED, p.SEV_INFO, 0, 125.0)) == (
         "Flight software restored after 125 s"
     )

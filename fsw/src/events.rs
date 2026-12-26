@@ -90,6 +90,14 @@ impl EventLog {
     pub const fn is_empty(&self) -> bool {
         self.len == 0
     }
+
+    pub(crate) fn as_slice(&self) -> &[Event] {
+        &self.entries[..self.len]
+    }
+
+    pub(crate) const fn from_parts(entries: [Event; EVENT_LOG_CAP], len: usize) -> Self {
+        Self { entries, len }
+    }
 }
 
 /// Fixed-size batch of events emitted during a single tick (Copy, zero heap).
@@ -144,6 +152,28 @@ impl TickEvents {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    pub(crate) const fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub(crate) const fn utc_s(&self) -> f64 {
+        self.utc_s
+    }
+
+    pub(crate) const fn from_parts(
+        tick: u64,
+        utc_s: f64,
+        items: [Event; MAX_EVENTS_PER_TICK],
+        len: usize,
+    ) -> Self {
+        Self {
+            tick,
+            utc_s,
+            items,
+            len,
+        }
     }
 }
 

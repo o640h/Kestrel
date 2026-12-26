@@ -42,6 +42,8 @@ class GroundLink:
         warp: int = 1,
         world_port: int | None = None,
         radio_gated: bool = True,
+        state_dir: Path | None = None,
+        save_state: bool = True,
     ) -> None:
         self._proc: subprocess.Popen[str] | None = None
         if world_port is None:
@@ -62,6 +64,10 @@ class GroundLink:
             ]
             if not radio_gated:
                 cmd.append("--no-radio-gate")
+            if not save_state:
+                cmd.append("--no-save")
+            elif state_dir is not None:
+                cmd.extend(["--state-dir", str(state_dir)])
             self._proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,

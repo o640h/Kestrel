@@ -30,27 +30,41 @@ class FswLink:
         fsw_bin: Path = DEFAULT_FSW_BIN,
         timeout_s: float = 0.25,
         max_retries: int = 5,
+        state_path: Path | None = None,
+        state_dir: Path | None = None,
+        away_s: float = 0.0,
     ) -> None:
         self._timeout_s = timeout_s
         self._max_retries = max_retries
+        self.state_path = state_path
+        self.state_dir = state_dir
 
-        # Start Rust fsw on an ephemeral loopback port (--port 0)
+        cmd = [
+            str(fsw_bin),
+            "--port",
+            "0",
+            "--epoch",
+            str(epoch_s),
+            "--orbit",
+            str(start_orbit),
+        ]
+        if state_path is not None:
+            cmd.extend(["--state", str(state_path)])
+        if state_dir is not None:
+            cmd.extend(["--state-dir", str(state_dir)])
+        if away_s > 0.0:
+            cmd.extend(["--away-s", str(away_s)])
+
+        # Own session so Ctrl+C (SIGINT to the foreground group) lets world save fsw first
         self._proc = subprocess.Popen(
-            [
-                str(fsw_bin),
-                "--port",
-                "0",
-                "--epoch",
-                str(epoch_s),
-                "--orbit",
-                str(start_orbit),
-            ],
+            cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            start_new_session=True,
         )
 
-        # Wait for fsw to print "READY <port>" so we never need flaky sleep() calls
+        # Wait for fsw to print "READY <port> [RESTORED <tick> | FRESH]"
         assert self._proc.stdout is not None
         ready_line = self._proc.stdout.readline().strip()
         if not ready_line.startswith("READY "):
@@ -58,7 +72,11 @@ class FswLink:
             self.close()
             raise RuntimeError(f"fsw failed to start: {ready_line!r} {err}")
 
-        self.port = int(ready_line.split()[1])
+        parts = ready_line.split()
+        self.port = int(parts[1])
+        self.restored_tick: int | None = (
+            int(parts[3]) if len(parts) >= 4 and parts[2] == "RESTORED" else None
+        )
         self._addr = ("127.0.0.1", self.port)
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.connect(self._addr)  # accept packets only from our fsw peer
@@ -148,6 +166,26 @@ class FswLink:
         raise TimeoutError(
             f"fsw did not acknowledge command seq={cmd.seq_id} after {self._max_retries} tries"
         )
+
+    def save_state(self) -> int | None:
+        """Ask fsw to atomically save its current state; returns the saved tick or None."""
+        if self.state_dir is None or self._proc.poll() is not None:
+            return None
+        for _ in range(self._max_retries):
+            try:
+                self._sock.send(b"CTRL save")
+                raw = self._sock.recv(64)
+                if raw.startswith(b"SAVED "):
+                    return int(raw.split()[1])
+                if raw == b"SAVE_ERR":
+                    return None
+            except TimeoutError, ConnectionRefusedError:
+                if self._proc.poll() is not None:
+                    return None
+                continue
+            except OSError, ValueError, IndexError:
+                return None
+        return None
 
     def close(self) -> None:
         if hasattr(self, "_sock"):

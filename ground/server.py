@@ -184,6 +184,8 @@ def format_event(ev: Event) -> str:
             cleared = " cleared" if ev.event_id == p.EVENT_LIMIT_CLEARED else ""
             return f"{colour} limit{cleared}: {name} {reading}"
         case p.EVENT_FSW_STARTED:
+            if ev.value >= 1.0 and math.isfinite(ev.value):
+                return f"Flight software started after {ev.value:,.0f} s away"
             return "Flight software started"
         case p.EVENT_FSW_RESTORED:
             if ev.value > 0.0 and math.isfinite(ev.value):

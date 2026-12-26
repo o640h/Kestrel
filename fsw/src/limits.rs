@@ -89,6 +89,10 @@ impl LimitMonitor {
         self.flags
     }
 
+    pub(crate) const fn from_flags(flags: u32) -> Self {
+        Self { flags }
+    }
+
     /// Evaluate all limits for one SensorTick.
     /// Returns (newly_tripped_bits, newly_cleared_bits).
     pub fn update(&mut self, s: &SensorTick) -> (u32, u32) {
