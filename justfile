@@ -22,16 +22,34 @@ build-fsw *flags:
 gen-protocol:
     uv run python protocol/generate.py
 
-# Launch world + Rust fsw in LIVE mode (web console arrives in Step 3.5)
-run: build-fsw
-    uv run python -m world.run --mode live
+# Install web console packages exactly as locked (skipped when already up to date)
+[private]
+web-deps:
+    cd ground/web && (cmp -s package-lock.json node_modules/.kestrel-lock || (npm ci --no-fund --no-audit && cp package-lock.json node_modules/.kestrel-lock))
 
-# Launch world + Rust fsw in SCENARIO mode (time warp)
-run-scenario warp="100": build-fsw
-    uv run python -m world.run --mode scenario --warp {{warp}}
+# Build the web console into ground/web/dist
+build-web: web-deps
+    cd ground/web && npm run --silent build
 
-# Lint & format check (Python + Rust)
-check: check-py check-rs
+# Launch the web console with world + Rust fsw in LIVE mode (http://localhost:8765)
+run *flags: build-fsw build-web
+    uv run python -m ground.server --mode live {{flags}}
+
+# Launch the web console in SCENARIO mode (time warp: 1, 10, 100 or 1000)
+run-scenario warp="100" *flags: build-fsw build-web
+    uv run python -m ground.server --mode scenario --warp {{warp}} {{flags}}
+
+# Serve the frontend with hot reload on :5173, against a `just run` in another terminal
+dev-web: web-deps
+    cd ground/web && npm run dev
+
+# Lint & format check (Python + Rust + Web)
+check: check-py check-rs check-web
+
+# Type-check & build the web console
+check-web: web-deps
+    cd ground/web && npm run --silent check
+    cd ground/web && npm run --silent build
 
 # Lint & format check (Python)
 check-py:

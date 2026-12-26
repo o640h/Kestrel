@@ -84,3 +84,23 @@ jobs:
 
       - name: run cross-process tests
         run: just test-integration
+
+  web:
+    name: Web console
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+
+      - name: install node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ground/web/package-lock.json
+
+      - name: install just
+        uses: extractions/setup-just@v4
+
+      - name: type-check & build
+        run: just check-web
