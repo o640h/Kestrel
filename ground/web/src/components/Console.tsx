@@ -1,0 +1,265 @@
+import {
+  Fragment,
+  type KeyboardEvent,
+  type SyntheticEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { clock } from "../format";
+import type { ConsoleRow, ConsoleState, Snapshot } from "../types";
+import type { Send } from "../useGround";
+
+const HELP = ["PING", "TIME_SYNC", "DUMP_STORED [since, unix seconds]", "HELP, CLEAR"];
+
+const MAX_RECALL = 100;
+
+/** Kept outside the component so the console survives a change of view. */
+const memory = { typed: [] as string[], clearedTo: 0, help: false };
+
+interface Props {
+  snapshot: Snapshot | null;
+  send: Send;
+}
+
+export function Console({ snapshot, send }: Props) {
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [caret, setCaret] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const [recall, setRecall] = useState(0); // 0 is the line being typed, 1 the last command, ...
+  const [clearedTo, setClearedTo] = useState(memory.clearedTo);
+  const [help, setHelp] = useState(memory.help);
+  const [notice, setNotice] = useState<string | null>(null);
+  const rows = snapshot?.console ?? [];
+
+  useEffect(() => {
+    Object.assign(memory, { clearedTo, help });
+  }, [clearedTo, help]);
+
+  // Typing anywhere on the page goes to the console
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const typing = e.target instanceof HTMLInputElement;
+      if (!typing && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey)
+        input.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const put = (value: string) => {
+    setText(value);
+    setCaret(value.length);
+  };
+  const clear = () => {
+    setClearedTo(rows.at(-1)?.id ?? clearedTo);
+    setHelp(false);
+    setNotice(null);
+  };
+
+  const submit = () => {
+    const line = text.trim();
+    if (!line) return;
+    const [word = "", arg, ...rest] = line.split(/\s+/);
+    const cmd = word.toUpperCase();
+    memory.typed.push(line);
+    if (memory.typed.length > MAX_RECALL) memory.typed.shift();
+    put("");
+    setRecall(0);
+    setNotice(null);
+    if (cmd === "CLEAR") return clear();
+    if (cmd === "HELP") return setHelp(true);
+    const value = arg === undefined ? undefined : Number(arg);
+    if (rest.length || (value !== undefined && !Number.isFinite(value)))
+      return setNotice("Needs One Number At Most, Try HELP");
+    if (!send({ type: "command", cmd, arg_f64: value })) setNotice("Console Server Offline");
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") submit();
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = recall + (e.key === "ArrowUp" ? 1 : -1);
+      const index = Math.min(memory.typed.length, Math.max(0, next));
+      setRecall(index);
+      put(index ? memory.typed.at(-index)! : "");
+    } else if (e.ctrlKey && e.key === "l") {
+      e.preventDefault();
+      clear();
+    } else if (e.ctrlKey && e.key === "c" && !getSelection()?.toString()) put("");
+  };
+  const trackCaret = (e: SyntheticEvent<HTMLInputElement>) =>
+    setCaret(e.currentTarget.selectionStart ?? 0);
+
+  const visible = rows.filter((r) => r.id > clearedTo);
+  return (
+    // Clicking anywhere focuses the prompt, unless the click finished a text selection
+    <section
+      className="panel console"
+      aria-label="Console"
+      onClick={() => getSelection()?.toString() || input.current?.focus({ preventScroll: true })}
+    >
+      <header className="panel-head">
+        <h2>Console</h2>
+      </header>
+      <div className="console-scroll">
+        <div className="console-lines" role="log">
+          {visible.map((row) => (
+            <Entry key={row.id} row={row} />
+          ))}
+          {help && (
+            <div className="entry">
+              {HELP.map((line) => (
+                <div className="line" key={line}>
+                  <span />
+                  <span />
+                  <span>{line}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {notice && (
+            <div className="entry line" role="alert" key={notice}>
+              <span />
+              <span />
+              <span>
+                <span className="refused">REFUSED</span> {notice}
+              </span>
+            </div>
+          )}
+          <div className="line prompt">
+            <span className="note">{clock(snapshot?.status.utc_s)}</span>
+            <Chevron active />
+            <Prompt text={text} caret={caret} focused={focused} />
+            <input
+              ref={input}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                trackCaret(e);
+              }}
+              onKeyDown={onKeyDown}
+              onKeyUp={trackCaret}
+              onSelect={trackCaret}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              aria-label="Command"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const WORD: Record<ConsoleState, [word: string, tone: string]> = {
+  pending: ["SENT", "waiting"],
+  ok: ["OK", "good"],
+  rejected: ["REFUSED", "refused"],
+  no_contact: ["REFUSED", "refused"],
+  timeout: ["LOST", "refused"],
+  error: ["REFUSED", "refused"],
+};
+
+function Entry({ row }: { row: ConsoleRow }) {
+  const [word, tone] = WORD[row.state];
+  const downloading = row.state === "pending" && row.text.startsWith("DUMP_STORED");
+  return (
+    <div className="entry">
+      <div className="line">
+        <span className="note">{clock(row.utc_s)}</span>
+        <Chevron />
+        <Command text={row.text} />
+      </div>
+      <div className="line">
+        <span />
+        <span />
+        {downloading ? (
+          <span className="download">
+            {/* The recorder does not say how much is left, so the bar only shows that it is running */}
+            <i className="download-bar" />
+            {row.response}
+          </span>
+        ) : (
+          <span className="arrive" key={row.state}>
+            <span className={tone}>{word}</span> {row.response}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Splits a command into coloured runs: name, key=, numbers and words. */
+function runs(text: string): [text: string, tone: string][] {
+  return text
+    .split(/(\s+)/)
+    .flatMap((word, i): [string, string][] => {
+      if (!word.trim()) return [[word, ""]];
+      if (i === 0) return [[word, "cmd"]];
+      const value = (v: string) => (/^[\d.:T+-]+$/.test(v) ? "number" : "word");
+      const eq = word.indexOf("=");
+      return eq < 0
+        ? [[word, value(word)]]
+        : [
+            [word.slice(0, eq + 1), "key"],
+            [word.slice(eq + 1), value(word.slice(eq + 1))],
+          ];
+    })
+    .filter(([t]) => t);
+}
+
+export function Command({ text }: { text: string }) {
+  return (
+    <span>
+      {runs(text).map(([t, tone], i) => (
+        <span className={tone} key={i}>
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** The line being typed, with a block cursor over the character at the caret. */
+function Prompt({ text, caret, focused }: { text: string; caret: number; focused: boolean }) {
+  let start = 0;
+  const cursor = focused ? "cursor on" : "cursor";
+  return (
+    <span className="typed" aria-hidden="true">
+      {runs(text).map(([t, tone], i) => {
+        const at = caret - start;
+        start += t.length;
+        return at >= 0 && at < t.length ? (
+          <Fragment key={i}>
+            <span className={tone}>{t.slice(0, at)}</span>
+            <span className={`${tone} ${cursor}`}>{t[at]}</span>
+            <span className={tone}>{t.slice(at + 1)}</span>
+          </Fragment>
+        ) : (
+          <span className={tone} key={i}>
+            {t}
+          </span>
+        );
+      })}
+      {caret >= text.length && <span className={cursor}>{"\u00a0"}</span>}
+    </span>
+  );
+}
+
+const Chevron = ({ active = false }: { active?: boolean }) => (
+  <svg width="6" height="20" viewBox="0 0 6 20" aria-hidden="true">
+    <path
+      d="M1 6.8L4.4 10L1 13.2"
+      fill="none"
+      stroke={active ? "#ededed" : "#858585"}
+      strokeWidth="1.3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
