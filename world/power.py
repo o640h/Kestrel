@@ -17,6 +17,8 @@ class PowerConfig:
     charge_efficiency: float = 0.95  # Li-ion charging efficiency
     discharge_efficiency: float = 0.96  # Li-ion discharging efficiency
     bus_load_w: float = 60.0  # nominal avionics + comms bus load
+    x_band_load_w: float = 25.0  # X-band downlink transmitter DC draw during pass
+    x_band_rf_w: float = 2.0  # X-band RF power radiated out of the antenna
     battery_heater_w: float = 15.0  # battery heater power when on
     tank_heater_w: float = 10.0  # propellant tank heater power when on
 
@@ -74,9 +76,12 @@ def step_power(
     battery_heater_on: bool,
     tank_heater_on: bool,
     dt: float,
+    x_band_tx_on: bool = False,
 ) -> PowerState:
     """Advance battery energy by dt seconds under array generation & active loads."""
     load_w = config.bus_load_w
+    if x_band_tx_on:
+        load_w += config.x_band_load_w
     if battery_heater_on:
         load_w += config.battery_heater_w
     if tank_heater_on:

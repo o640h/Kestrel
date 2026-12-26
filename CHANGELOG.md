@@ -1,5 +1,11 @@
 # Changelog
 
+## 26/12/26
+
+### Added
+
+- Ground stations (`world/stations.py`, Svalbard & Punta Arenas in `missions/sso.toml`) with hand-coded WGS84 `geodetic_to_ecef`, ENU elevation/azimuth/range/Doppler, pass prediction verified against `skyfield`, and `+25 W` X-band transmitter power + thermal load during X-band passes.
+
 ## 25/12/26
 
 ### Added

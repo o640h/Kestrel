@@ -5,3 +5,19 @@ insertion_epoch = "2026-12-18T07:56:00Z"
 altitude_km = 525.0
 inclination_deg = 97.5
 ltan_hours = 10.5
+
+[[stations]]
+name = "Svalbard"
+lat_deg = 78.2297
+lon_deg = 15.4078
+alt_m = 458.0
+s_band_mask_deg = 5.0
+x_band_mask_deg = 10.0
+
+[[stations]]
+name = "Punta Arenas"
+lat_deg = -53.1548
+lon_deg = -70.9113
+alt_m = 37.0
+s_band_mask_deg = 5.0
+x_band_mask_deg = 10.0

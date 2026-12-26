@@ -141,6 +141,8 @@ def test_configs_match_spacecraft_spec() -> None:
     assert pcfg.charge_efficiency == p["battery_charge_efficiency_frac"]
     assert pcfg.discharge_efficiency == p["battery_discharge_efficiency_frac"]
     assert pcfg.bus_load_w == p["bus_load_w"]
+    assert pcfg.x_band_load_w == p["x_band_load_w"]
+    assert pcfg.x_band_rf_w == spec["comms"]["x_band_tx_rf_w"]
     assert pcfg.battery_heater_w == p["battery_heater_w"]
     assert pcfg.tank_heater_w == p["tank_heater_w"]
 

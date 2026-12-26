@@ -20,6 +20,7 @@ from world.orbit import (
     rk4_step,
 )
 from world.power import PowerConfig, PowerState, nadir_deck_normal, solar_array_power, step_power
+from world.stations import GroundStation, LookAngles, best_contact
 from world.sun import is_in_eclipse, mean_sun_ra, sun_direction_eci
 from world.thermal import ThermalConfig, ThermalState, step_thermal
 
@@ -35,6 +36,7 @@ class MissionConfig:
     altitude_m: float
     inclination_deg: float
     ltan_hours: float
+    stations: tuple[GroundStation, ...] = ()
 
     @classmethod
     def from_file(cls, path: Path) -> MissionConfig:
@@ -42,12 +44,24 @@ class MissionConfig:
             data = tomllib.load(f)
         epoch = datetime.fromisoformat(data["insertion_epoch"]).astimezone(UTC)
         orbit = data["orbit"]
+        stations = tuple(
+            GroundStation(
+                name=str(s["name"]),
+                lat_deg=float(s["lat_deg"]),
+                lon_deg=float(s["lon_deg"]),
+                alt_m=float(s.get("alt_m", 0.0)),
+                s_band_mask_deg=float(s.get("s_band_mask_deg", 5.0)),
+                x_band_mask_deg=float(s.get("x_band_mask_deg", 10.0)),
+            )
+            for s in data.get("stations", [])
+        )
         return cls(
             name=data["name"],
             insertion_epoch=epoch,
             altitude_m=float(orbit["altitude_km"]) * 1_000.0,
             inclination_deg=float(orbit["inclination_deg"]),
             ltan_hours=float(orbit["ltan_hours"]),
+            stations=stations,
         )
 
 
@@ -131,6 +145,7 @@ class Simulation:
         )
         self.thermal_config = ThermalConfig()
         self.thermal = ThermalState()
+        self.contact: LookAngles | None = best_contact(self.state, self.utc, self.config.stations)
 
     def sense(self, tick: int) -> SensorTick:
         """Read spacecraft hardware sensors at the current physical state."""
@@ -202,6 +217,8 @@ class Simulation:
             )
             bat_heater = bool(self.last_cmd.battery_heater_on) if self.last_cmd else False
             tank_heater = bool(self.last_cmd.tank_heater_on) if self.last_cmd else False
+            self.contact = best_contact(self.state, self.utc, self.config.stations)
+            x_band_on = self.contact is not None and self.contact.in_x_band
             self.power = step_power(
                 self.power,
                 self.power_config,
@@ -209,6 +226,7 @@ class Simulation:
                 battery_heater_on=bat_heater,
                 tank_heater_on=tank_heater,
                 dt=1.0,
+                x_band_tx_on=x_band_on,
             )
             alt_m = (
                 math.sqrt(
@@ -218,6 +236,12 @@ class Simulation:
                 )
                 - R_EARTH
             )
+            # X-band TX radiates x_band_rf_w; remainder dissipates as bus heat
+            bus_heat_w = self.power_config.bus_load_w + (
+                max(0.0, self.power_config.x_band_load_w - self.power_config.x_band_rf_w)
+                if x_band_on
+                else 0.0
+            )
             self.thermal = step_thermal(
                 self.thermal,
                 self.thermal_config,
@@ -225,7 +249,7 @@ class Simulation:
                 sun_dir=sun_dir,
                 in_eclipse=in_eclipse,
                 array_power_w=array_w,
-                bus_load_w=self.power_config.bus_load_w,
+                bus_load_w=bus_heat_w,
                 battery_heater_w=self.power_config.battery_heater_w if bat_heater else 0.0,
                 tank_heater_w=self.power_config.tank_heater_w if tank_heater else 0.0,
                 dt=1.0,

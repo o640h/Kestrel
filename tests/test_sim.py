@@ -175,9 +175,27 @@ def test_whole_craft_energy_balances_over_one_orbit() -> None:
         battery_before_j = sim.power.battery_energy_j
         sim.step(1)
         net_heat_j += _absorbed_w(sim)
+        if sim.contact is not None and sim.contact.in_x_band:
+            net_heat_j -= sim.power_config.x_band_rf_w  # RF radiated out of the antenna
         shunted_j += sim.power.shunted_power_w
         discharged = discharged or sim.power.battery_energy_j < battery_before_j
 
     assert shunted_j > 0.0
     assert discharged
     assert net_heat_j == pytest.approx(_stored_energy_j(sim) - start_j, abs=1e-3)
+
+
+def test_simulation_loads_stations_and_draws_x_band_power_in_pass() -> None:
+    """MissionConfig loads ground stations and Simulation adds 25 W X-band load during passes."""
+    cfg = MissionConfig.from_file(SSO_MISSION)
+    assert [s.name for s in cfg.stations] == ["Svalbard", "Punta Arenas"]
+
+    sim = Simulation(cfg, mode="scenario")
+    saw_x_band = False
+    for _ in range(int(sim.period_s)):
+        sim.step(1)
+        if sim.contact is not None and sim.contact.in_x_band:
+            assert sim.power.load_power_w == 85.0  # 60 W bus + 25 W X-band TX
+            saw_x_band = True
+            break
+    assert saw_x_band
