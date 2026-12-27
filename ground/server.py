@@ -161,17 +161,17 @@ def format_event(ev: Event) -> str:
     """Human-readable text for one flight software event."""
     match ev.event_id:
         case p.EVENT_ECLIPSE_ENTER:
-            return f"Eclipse entry, battery {ev.value * 100.0:.1f} %"
+            return "Eclipse entry"
         case p.EVENT_ECLIPSE_EXIT:
-            return f"Eclipse exit, battery {ev.value * 100.0:.1f} %"
+            return "Eclipse exit"
         case p.EVENT_BAT_HEATER_ON:
-            return f"Battery heater on at {ev.value:.1f} °C"
+            return "Battery heater on"
         case p.EVENT_BAT_HEATER_OFF:
-            return f"Battery heater off at {ev.value:.1f} °C"
+            return "Battery heater off"
         case p.EVENT_TANK_HEATER_ON:
-            return f"Tank heater on at {ev.value:.1f} °C"
+            return "Tank heater on"
         case p.EVENT_TANK_HEATER_OFF:
-            return f"Tank heater off at {ev.value:.1f} °C"
+            return "Tank heater off"
         case p.EVENT_LIMIT_YELLOW | p.EVENT_LIMIT_RED | p.EVENT_LIMIT_CLEARED:
             name = _LIMIT_NAMES.get(ev.limit, f"0x{ev.limit:04x}")
             if not math.isfinite(ev.value):
@@ -184,21 +184,17 @@ def format_event(ev: Event) -> str:
             cleared = " cleared" if ev.event_id == p.EVENT_LIMIT_CLEARED else ""
             return f"{colour} limit{cleared}: {name} {reading}"
         case p.EVENT_FSW_STARTED:
-            if ev.value >= 1.0 and math.isfinite(ev.value):
-                return f"Flight software started after {ev.value:,.0f} s away"
-            return "Flight software started"
+            return "Software started"
         case p.EVENT_FSW_RESTORED:
-            if ev.value > 0.0 and math.isfinite(ev.value):
-                return f"Flight software restored after {ev.value:,.0f} s"
-            return "Flight software restored"
+            return "Software restored"
         case p.EVENT_CMD_RECEIVED:
             cmd_id = round(ev.value) if math.isfinite(ev.value) else -1
             name = _CMD_NAMES.get(cmd_id, f"cmd {cmd_id}")
-            return f"Command accepted: {name}"
+            return f"{name} accepted"
         case p.EVENT_CMD_REJECTED:
             cmd_id = round(ev.value) if math.isfinite(ev.value) else -1
             name = _CMD_NAMES.get(cmd_id, f"cmd {cmd_id}")
-            return f"Command rejected: {name}"
+            return f"{name} rejected"
     return f"Event {ev.event_id} ({ev.value:.2f})"
 
 
@@ -468,11 +464,11 @@ class ConsoleBridge:
                         elif ack.cmd_id == p.CMD_CLEAR_RECORDER:
                             entry.response = f"{round(ack.value):,} Cleared"
                         else:
-                            entry.response = "Acknowledged"
+                            entry.response = ""
                     else:
                         entry.state = "rejected"
                         entry.response = (
-                            "Unknown To Flight Software"
+                            "Unknown Command"
                             if ack.status == p.ACK_UNKNOWN
                             else "Rejected By Flight Software"
                         )
@@ -491,7 +487,7 @@ class ConsoleBridge:
                     entry.response = _records(self.link.dump_records)
             elif now - entry.sent_mono >= _ACK_TIMEOUT_S:
                 entry.state = "timeout"
-                entry.response = "No Acknowledgement"
+                entry.response = "No Reply"
 
     # -- browser messages ------------------------------------------------------------------------
 
@@ -527,7 +523,7 @@ class ConsoleBridge:
 
         if args is not None:
             if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-                self._log(cmd, "error", "Arguments Must Be Text")
+                self._log(cmd, "error", "Invalid Argument")
                 return
             raw_args: list[str] = args
         else:
@@ -539,16 +535,16 @@ class ConsoleBridge:
 
         if cmd == "CLEAR_RECORDER":
             if raw_args or arg is not None:
-                self._log(cmd, "error", "Takes No Arguments")
+                self._log(cmd, "error", "Invalid Argument")
                 return
             if self.error is not None:
-                self._log(cmd, "error", "World Process Stopped")
+                self._log(cmd, "error", "World Stopped")
                 return
             if self.link.contact_station is None:
                 self._log(cmd, "no_contact", "No Contact")
                 return
             if self.link.dumping:
-                self._log(cmd, "error", "Download Already Running")
+                self._log(cmd, "error", "Already Running")
                 return
             seq_id = self.link.send_command(p.CMD_CLEAR_RECORDER)
             self._log(cmd, "pending").seq_id = seq_id
@@ -557,26 +553,26 @@ class ConsoleBridge:
         value: float | None = None
         if raw_args:
             if len(raw_args) > 1:
-                self._log(cmd, "error", "Needs One Number At Most")
+                self._log(cmd, "error", "Invalid Argument")
                 return
             try:
                 parsed = float(raw_args[0])
             except ValueError:
-                self._log(cmd, "error", "Argument Must Be A Number")
+                self._log(cmd, "error", "Invalid Number")
                 return
             if not abs(parsed) < 1e15:
-                self._log(cmd, "error", "Argument Must Be A Number")
+                self._log(cmd, "error", "Invalid Number")
                 return
             value = parsed
         elif arg is not None:
             # Written this way round so that NaN is refused too
             if not isinstance(arg, int | float) or isinstance(arg, bool) or not abs(arg) < 1e15:
-                self._log(cmd, "error", "Argument Must Be A Number")
+                self._log(cmd, "error", "Invalid Number")
                 return
             value = float(arg)
         text = cmd if value is None else f"{cmd} {value:.15g}"
         if self.error is not None:
-            self._log(text, "error", "World Process Stopped")
+            self._log(text, "error", "World Stopped")
             return
         if self.link.contact_station is None:
             self._log(text, "no_contact", "No Contact")
@@ -587,7 +583,7 @@ class ConsoleBridge:
             if self.link.start_dump(value or 0.0):
                 self._log(text, "pending").is_dump = True
             else:
-                self._log(text, "error", "Download Already Running")
+                self._log(text, "error", "Already Running")
             return
         if cmd == "TIME_SYNC" and value is None:
             value = self._clock_utc_s if self._clock_utc_s is not None else self._now_utc_s()
@@ -597,29 +593,29 @@ class ConsoleBridge:
     def _command_set_heater(self, args: list[str]) -> None:
         text = " ".join(["SET_HEATER", *args])
         if len(args) not in (2, 3):
-            self._log(text, "error", "Usage: SET_HEATER <battery|tank> <auto|on|off> [seconds]")
+            self._log(text, "error", "See HELP")
             return
         target_name, mode_name = args[0].lower(), args[1].lower()
         target = _HEATER_TARGETS.get(target_name)
         mode = _HEATER_MODES.get(mode_name)
         if target is None or mode is None:
-            self._log(text, "error", "Usage: SET_HEATER <battery|tank> <auto|on|off> [seconds]")
+            self._log(text, "error", "See HELP")
             return
         duration_s = 0.0
         if len(args) == 3:
             if mode == p.HEATER_MODE_AUTO:
-                self._log(text, "error", "Auto Mode Takes No Duration")
+                self._log(text, "error", "Invalid Duration")
                 return
             try:
                 duration_s = float(args[2])
             except ValueError:
-                self._log(text, "error", "Duration Must Be Seconds")
+                self._log(text, "error", "Invalid Duration")
                 return
             if not (1.0 <= duration_s <= _MAX_HEATER_OVERRIDE_S):
-                self._log(text, "error", "Duration Must Be 1 to 86400 s")
+                self._log(text, "error", "Invalid Duration")
                 return
         if self.error is not None:
-            self._log(text, "error", "World Process Stopped")
+            self._log(text, "error", "World Stopped")
             return
         if self.link.contact_station is None:
             self._log(text, "no_contact", "No Contact")
@@ -765,7 +761,10 @@ class ConsoleBridge:
         window = None
         if fix is not None and now_utc_s is not None:
             self._refresh_passes(now_utc_s)
-            window = [now_utc_s - _CHART_ORBITS * _period_s(fix), now_utc_s]
+            hist_times = self._history["utc_s"]
+            last_hist = hist_times[-1] if hist_times else None
+            end_s = max(now_utc_s, last_hist) if last_hist is not None else now_utc_s
+            window = [end_s - _CHART_ORBITS * _period_s(fix), end_s]
         return {
             "status": {
                 "mode": link.mode,
@@ -953,6 +952,11 @@ def main() -> None:
         action="store_true",
         help="stream telemetry continuously, ignoring station contact (spawned world only)",
     )
+    parser.add_argument(
+        "--no-save",
+        action="store_true",
+        help="leave the saved LIVE state alone: neither load nor save it (spawned world only)",
+    )
     args = parser.parse_args()
 
     mission = MissionConfig.from_file(args.mission)
@@ -962,6 +966,7 @@ def main() -> None:
         warp=args.warp,
         world_port=args.world_port,
         radio_gated=not args.no_radio_gate,
+        save_state=not args.no_save,
     ) as link:
         print(f"Kestrel console: http://localhost:{args.port}", flush=True)
         # Loopback only: anyone who can reach this port can command the spacecraft

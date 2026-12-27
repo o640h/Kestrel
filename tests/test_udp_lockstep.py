@@ -2,6 +2,7 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -352,6 +353,49 @@ def test_three_process_world_fsw_ground_ccsds_stream() -> None:
         # No duplicate events after switching to LIVE warm-up
         ev_keys = [(ev.tick, ev.event_id, ev.limit, ev.utc_s) for ev in ground.events]
         assert len(ev_keys) == len(set(ev_keys))
+
+
+@pytest.mark.integration
+def test_rapid_mode_switches_land_on_the_last_one_asked_for() -> None:
+    """Switches queued behind a slow LIVE start neither bounce the mode nor drop frames."""
+    with GroundLink(
+        Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False, save_state=False
+    ) as ground:
+
+        def poll_for(seconds: float) -> list[str]:
+            modes: list[str] = []
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                ground.poll()
+                if ground.last_hk is not None:
+                    modes.append(ground.mode)
+                time.sleep(0.05)
+            return modes
+
+        assert poll_for(1.0)
+        ground.set_mode("live")
+        poll_for(0.3)
+        ground.set_mode("scenario")
+        poll_for(0.3)
+        ground.set_mode("live")
+        assert set(poll_for(8.0)) == {"live"}
+        assert ground.lost_frames == 0
+
+
+@pytest.mark.integration
+def test_top_warp_reports_as_often_as_the_recorder() -> None:
+    """At 1000x one loop covers a minute or more, which charts would draw as missing data."""
+    with GroundLink(
+        Path("missions/sso.toml"), mode="scenario", warp=1000, radio_gated=False, save_state=False
+    ) as ground:
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            ground.poll()
+            time.sleep(0.05)
+        ticks = [hk.tick for hk in ground.history]
+        assert ticks[-1] > 1_000
+        assert max(b - a for a, b in pairwise(ticks)) <= 60
+        assert ground.lost_frames == 0
 
 
 @pytest.mark.integration

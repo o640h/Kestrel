@@ -14,8 +14,8 @@ import { ScrollArea } from "./ScrollArea";
 const HELP = [
   "PING",
   "TIME_SYNC",
-  "DUMP_STORED [since, unix seconds]",
-  "SET_HEATER <battery|tank> <auto|on|off> [seconds]",
+  "DUMP_STORED [since]",
+  "SET_HEATER <battery|tank> <auto|on|off> [s]",
   "CLEAR_RECORDER",
   "HELP, CLEAR",
 ];
@@ -23,7 +23,7 @@ const HELP = [
 const MAX_RECALL = 100;
 
 /** Kept outside the component so the console survives a change of view. */
-const memory = { typed: [] as string[], clearedTo: 0, help: false };
+const memory = { typed: [] as string[], draft: "", clearedTo: 0, helpAfter: null as number | null };
 
 interface Props {
   snapshot: Snapshot | null;
@@ -33,18 +33,26 @@ interface Props {
 export function Console({ snapshot, send }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const view = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState("");
-  const [caret, setCaret] = useState(0);
+  const [text, setText] = useState(memory.draft);
+  const [caret, setCaret] = useState(text.length);
   const [focused, setFocused] = useState(false);
   const [recall, setRecall] = useState(0); // 0 is the line being typed, 1 the last command, ...
   const [clearedTo, setClearedTo] = useState(memory.clearedTo);
-  const [help, setHelp] = useState(memory.help);
+  const [helpAfter, setHelpAfter] = useState(memory.helpAfter); // the command it was shown after
   const [notice, setNotice] = useState<string | null>(null);
   const rows = snapshot?.console ?? [];
+  const newest = rows.at(-1)?.id ?? 0;
 
   useEffect(() => {
-    Object.assign(memory, { clearedTo, help });
-  }, [clearedTo, help]);
+    Object.assign(memory, { clearedTo, helpAfter });
+  }, [clearedTo, helpAfter]);
+
+  // A restarted server numbers its commands from 1 again, below the old marks
+  useEffect(() => {
+    if (!snapshot) return;
+    setClearedTo((id) => (id > newest ? 0 : id));
+    setHelpAfter((id) => (id != null && id > newest ? 0 : id));
+  }, [snapshot, newest]);
 
   // Typing anywhere on the page goes to the console
   useEffect(() => {
@@ -62,9 +70,15 @@ export function Console({ snapshot, send }: Props) {
     setCaret(value.length);
   };
   const clear = () => {
-    setClearedTo(rows.at(-1)?.id ?? clearedTo);
-    setHelp(false);
+    setClearedTo(newest);
+    setHelpAfter(null);
     setNotice(null);
+  };
+
+  const reset = () => {
+    memory.draft = "";
+    setRecall(0);
+    put("");
   };
 
   const submit = () => {
@@ -74,13 +88,12 @@ export function Console({ snapshot, send }: Props) {
     const cmd = word.toUpperCase();
     memory.typed.push(line);
     if (memory.typed.length > MAX_RECALL) memory.typed.shift();
-    put("");
+    reset();
     view.current?.scrollTo({ top: 0 }); // back to the newest line, to see the reply
-    setRecall(0);
     setNotice(null);
     if (cmd === "CLEAR") return clear();
-    if (cmd === "HELP") return setHelp(true);
-    if (!send({ type: "command", cmd, args })) setNotice("Console Server Offline");
+    if (cmd === "HELP") return setHelpAfter(newest);
+    if (!send({ type: "command", cmd, args })) setNotice("Offline");
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -90,16 +103,17 @@ export function Console({ snapshot, send }: Props) {
       const next = recall + (e.key === "ArrowUp" ? 1 : -1);
       const index = Math.min(memory.typed.length, Math.max(0, next));
       setRecall(index);
-      put(index ? memory.typed.at(-index)! : "");
+      put(index ? memory.typed.at(-index)! : memory.draft);
     } else if (e.ctrlKey && e.key === "l") {
       e.preventDefault();
       clear();
-    } else if (e.ctrlKey && e.key === "c" && !getSelection()?.toString()) put("");
+    } else if (e.ctrlKey && e.key === "c" && !getSelection()?.toString()) reset();
   };
   const trackCaret = (e: SyntheticEvent<HTMLInputElement>) =>
     setCaret(e.currentTarget.selectionStart ?? 0);
 
-  const visible = rows.filter((r) => r.id > clearedTo);
+  const entries = (from: number, to = Infinity) =>
+    rows.filter((r) => r.id > from && r.id <= to).map((r) => <Entry key={r.id} row={r} />);
   return (
     // Clicking anywhere focuses the prompt, unless the click finished a text selection
     <section
@@ -112,10 +126,8 @@ export function Console({ snapshot, send }: Props) {
       </header>
       <ScrollArea className="console-scroll" view={view}>
         <div className="console-lines" role="log">
-          {visible.map((row) => (
-            <Entry key={row.id} row={row} />
-          ))}
-          {help && (
+          {entries(clearedTo, helpAfter ?? Infinity)}
+          {helpAfter != null && (
             <div className="entry">
               {HELP.map((line) => (
                 <div className="line" key={line}>
@@ -126,6 +138,7 @@ export function Console({ snapshot, send }: Props) {
               ))}
             </div>
           )}
+          {helpAfter != null && entries(Math.max(clearedTo, helpAfter))}
           {notice && (
             <div className="entry line" role="alert" key={notice}>
               <span />
@@ -141,9 +154,11 @@ export function Console({ snapshot, send }: Props) {
             <Prompt text={text} caret={caret} focused={focused} />
             <input
               ref={input}
+              name="command"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
+                if (!recall) memory.draft = e.target.value;
                 trackCaret(e);
               }}
               onKeyDown={onKeyDown}
@@ -163,17 +178,18 @@ export function Console({ snapshot, send }: Props) {
   );
 }
 
-const WORD: Record<ConsoleState, [word: string, tone: string]> = {
-  pending: ["SENT", "waiting"],
+/** What became of a command, in the console and in History. */
+export const STATES: Record<ConsoleState, [name: string, tone: string]> = {
+  pending: ["Sent", "waiting"],
   ok: ["OK", "good"],
-  rejected: ["REFUSED", "refused"],
-  no_contact: ["REFUSED", "refused"],
-  timeout: ["LOST", "refused"],
-  error: ["REFUSED", "refused"],
+  rejected: ["Refused", "refused"],
+  no_contact: ["Refused", "refused"],
+  timeout: ["Lost", "refused"],
+  error: ["Refused", "refused"],
 };
 
 function Entry({ row }: { row: ConsoleRow }) {
-  const [word, tone] = WORD[row.state];
+  const [name, tone] = STATES[row.state];
   const downloading = row.state === "pending" && row.text.startsWith("DUMP_STORED");
   return (
     <div className="entry">
@@ -193,7 +209,7 @@ function Entry({ row }: { row: ConsoleRow }) {
           </span>
         ) : (
           <span className="arrive" key={row.state}>
-            <span className={tone}>{word}</span> {row.response}
+            <span className={tone}>{name.toUpperCase()}</span> {row.response}
           </span>
         )}
       </div>

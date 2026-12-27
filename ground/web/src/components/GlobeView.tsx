@@ -11,7 +11,7 @@ const RETURN_S = 1.8; // how long it takes to come back to the craft
 const FADE_OUT_MS = 400; // matches .globe-view in styles.css
 const ARRIVE_DEG = 14; // how far the Earth turns into place as it appears
 const IDLE_S = 10; // left alone this long, it follows again
-/** Faster than this the globe would spin like a top, so the camera holds still instead. */
+/** Faster than this the globe spins like a top, so the camera holds still unless asked to follow. */
 const MAX_FOLLOW_WARP = 100;
 
 const wrap = (deg: number) => ((((deg + 180) % 360) + 360) % 360) - 180;
@@ -23,8 +23,10 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Camera state, kept outside React because it changes every frame. */
 class Camera {
-  following = true;
   dragging = false;
+  private following = true;
+  /** Asked to follow, however fast that turns the globe. */
+  private chasing = false;
   /** Degrees per second while gliding after a flick. */
   private speed = { lat: 0, lon: 0 };
   private touched = 0;
@@ -32,14 +34,10 @@ class Camera {
   private from = { lat: 0, lon: 0, t: 1 };
   private locked = false;
   private seen = false;
+  private told = true;
 
-  constructor(private readonly onFollow: (on: boolean) => void) {}
-
-  private setFollowing(on: boolean) {
-    if (this.following === on) return;
-    this.following = on;
-    this.onFollow(on);
-  }
+  /** `onLock` hears whenever the camera starts or stops moving with the craft. */
+  constructor(private readonly onLock: (locked: boolean) => void) {}
 
   grab(now: number) {
     this.dragging = true;
@@ -50,7 +48,7 @@ class Camera {
   drag(globe: Globe, dx: number, dy: number, now: number) {
     const dt = Math.max(0.008, (now - this.touched) / 1000);
     this.touched = now;
-    this.setFollowing(false);
+    this.following = this.chasing = false;
     const lon = -dx * DRAG_DEG_PER_PX;
     const lat = dy * DRAG_DEG_PER_PX;
     this.speed.lon += (lon / dt - this.speed.lon) * 0.4;
@@ -67,7 +65,7 @@ class Camera {
   }
 
   follow() {
-    this.setFollowing(true);
+    this.following = this.chasing = true;
   }
 
   /** Forget the last view, so the next scene opens on the craft instead of swinging across to it. */
@@ -75,7 +73,8 @@ class Camera {
     this.seen = false;
     this.locked = false;
     this.speed = { lat: 0, lon: 0 };
-    this.setFollowing(true);
+    this.following = true;
+    this.chasing = false;
   }
 
   update(globe: Globe, view: readonly number[] | undefined, warp: number, now: number, dt: number) {
@@ -85,9 +84,10 @@ class Camera {
       globe.lat = clampLat(globe.lat + this.speed.lat * dt);
       this.speed.lon *= slow;
       this.speed.lat *= slow;
-      if (now - this.touched > IDLE_S * 1000) this.setFollowing(true);
+      if (now - this.touched > IDLE_S * 1000) this.following = true;
     }
-    const locked = this.following && !!view && warp <= MAX_FOLLOW_WARP;
+    if (warp <= MAX_FOLLOW_WARP) this.chasing = false;
+    const locked = this.following && !!view && (this.chasing || warp <= MAX_FOLLOW_WARP);
     if (view && (locked || !this.seen)) {
       const lat = Math.asin(Math.max(-1, Math.min(1, view[2]!))) / DEG;
       const lon = Math.atan2(view[1]!, view[0]!) / DEG;
@@ -103,6 +103,7 @@ class Camera {
     }
     globe.lon = wrap(globe.lon);
     this.locked = locked;
+    if (locked !== this.told) this.onLock((this.told = locked));
   }
 }
 

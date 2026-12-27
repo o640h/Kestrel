@@ -26,7 +26,7 @@ export function Header({ tab, setTab, snapshot, connected, send }: Props) {
       </nav>
       <div className="topbar-right">
         {running && <Station snapshot={snapshot} />}
-        <span className={running ? "readout" : "readout stopped"} title="Mission Elapsed Time">
+        <span className={running ? "readout" : "readout stopped"} title="Mission elapsed time">
           <span className="note">MET</span>
           <span>{met(snapshot?.status.met_s)}</span>
         </span>
@@ -46,14 +46,14 @@ function Station({ snapshot }: { snapshot: Snapshot | null }) {
   const now = Math.floor(snapshot.status.utc_s);
   const name = status.contact_station;
   const pass = passes.find((p) => (name ? p.active && p.station === name : !p.active));
-  if (!name && !pass) return <span className="note">No Pass In 8 Hours</span>;
+  if (!name && !pass) return <span className="note">No Passes</span>;
   // Count in whole seconds of the clock beside it, so both tick together
   const until = pass && Math.round(name ? pass.los_utc_s : pass.aos_utc_s);
   return (
     <span
       className={name ? "readout arrive contact" : "readout arrive"}
       key={`${name ?? pass?.station} ${!!name}`}
-      title={name ? "In Contact, Time To Loss Of Signal" : "Next Pass, Time To Signal"}
+      title={name ? "Time to loss of signal" : "Time to next pass"}
     >
       <span className="note">{name ?? pass?.station}</span>
       {until != null && <span>T−{countdown(until - now)}</span>}

@@ -22,13 +22,13 @@ export function ModeMenu({ snapshot, connected, send }: Props) {
   let text = scenario ? "Scenario" : "Live";
   if (!connected) {
     state = snapshot ? "down" : "waiting";
-    text = snapshot ? "Console Server Offline" : "Connecting";
+    text = snapshot ? "Offline" : "Connecting";
   } else if (status?.error) {
     state = "down";
     text = "World Stopped";
   } else if (!snapshot?.hk) {
     state = "waiting";
-    text = "Waiting For Telemetry";
+    text = "Waiting";
   }
 
   // Hold the handle where it was put until the server agrees
@@ -46,7 +46,7 @@ export function ModeMenu({ snapshot, connected, send }: Props) {
         className={`mode ${state}`}
         popoverTarget="mode-menu"
         disabled={!connected}
-        title="Change Mode Or Time Warp"
+        title="Mode and speed"
       >
         <i className="mode-dot" />
         <span>{text}</span>

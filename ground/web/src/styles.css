@@ -8,15 +8,12 @@
   --value: #ededed;
   --unit: #858585;
   --unknown: #6e6e6e;
-  --accent: #9cc4d2;
-  --line: #b4d0da;
+  --accent: #a9b8be; /* the one tint: every line, mark and link comes from it, text stays grey */
   --axis: #7c7c7c;
   --track: #2f2f2f;
   --eclipse: #5a5a5a;
   --dot: #ececec;
-  --flow: #7fa9b5;
-  --good: #a8c78e;
-  --refused: #e58c9b;
+  --flow: color-mix(in srgb, var(--accent) 78%, var(--panel));
   --yellow: #e0b25c;
   --red: #ef6f6c;
 
@@ -26,11 +23,12 @@
   --globe-land: #222222;
   --globe-mountains: #96a0a4; /* tints high ground */
   --globe-valleys: #0c0d0e; /* tints low ground */
-  --globe-coast: #78939b;
-  --globe-air: #6892a0; /* the thin ring round the Earth */
-  --globe-lights: #94b8c4;
-  --globe-grid: #6f929c;
-  --globe-orbit: #7897a0;
+  --globe-coast: color-mix(in srgb, var(--accent) 70%, var(--panel));
+  --globe-air: color-mix(in srgb, var(--accent) 62%, var(--panel)); /* the thin ring round the Earth */
+  --globe-lights: var(--accent);
+  --globe-grid: color-mix(in srgb, var(--accent) 66%, var(--panel));
+  --globe-orbit: color-mix(in srgb, var(--accent) 72%, var(--panel));
+  --globe-contact: var(--label); /* a station in contact, and its link to the craft */
 
   --left: 352px;
   --right: 512px;
@@ -113,7 +111,7 @@ button:disabled {
   outline-offset: 1px;
 }
 ::selection {
-  background: #3d4d53;
+  background: color-mix(in srgb, var(--accent) 25%, var(--panel));
 }
 
 /* -- Frame ---------------------------------------------------------------- */
@@ -121,7 +119,7 @@ button:disabled {
 .app {
   height: 100%;
   min-width: 1280px;
-  min-height: 760px;
+  min-height: 700px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -168,7 +166,7 @@ button:disabled {
   background: var(--unit);
 }
 .mode.live .mode-dot {
-  background: var(--good);
+  background: var(--accent);
 }
 .mode.live .mode-dot::after {
   content: "";
@@ -179,16 +177,16 @@ button:disabled {
   animation: beacon 2.8s ease-out infinite;
 }
 .mode.scenario .mode-dot {
-  background: var(--accent);
+  background: var(--label);
 }
 .mode.waiting .mode-dot {
   animation: pulse 1.6s ease-in-out infinite;
 }
 .mode.down {
-  color: var(--refused);
+  color: var(--red);
 }
 .mode.down .mode-dot {
-  background: var(--refused);
+  background: var(--red);
 }
 .mode svg {
   fill: none;
@@ -320,9 +318,8 @@ button:disabled {
   color: var(--value);
   transition: color 0.6s;
 }
-.contact,
 .contact .note {
-  color: var(--accent);
+  color: var(--value);
 }
 .readout.stopped {
   color: var(--unknown);
@@ -502,18 +499,26 @@ h2 {
     color 0.4s,
     opacity 0.6s;
 }
-.value.accent {
-  color: var(--accent);
+.row .unit,
+.limits .unit,
+.chart-head .unit {
+  display: inline-block;
+  min-width: var(--units);
+  margin-left: 1ch;
+  text-align: left;
+}
+.value:is(.yellow, .red) .unit {
+  color: inherit;
 }
 .unknown,
 .empty {
   color: var(--unknown);
 }
 .good {
-  color: var(--good);
+  color: var(--value);
 }
 .refused {
-  color: var(--refused);
+  color: var(--red);
 }
 .waiting {
   color: var(--accent);
@@ -531,10 +536,11 @@ h2 {
     fill 0.4s;
 }
 .stale .left .value,
-.stale .chart .value,
+.stale .chart.ok .value,
 .stale .limits .value,
 .stale .flow-text.on .flow-value,
-.stale .chart-line,
+.stale .chart.ok .chart-line,
+.stale .heater,
 .stale .flow-leg.on {
   opacity: 0.6;
 }
@@ -545,10 +551,10 @@ h2 {
   fill: #8e8e8e;
 }
 /* Dimmed by colour, not opacity, or the track would show through the dot */
-.stale .track.accent .track-dot {
-  fill: color-mix(in srgb, currentColor 60%, var(--panel));
+.stale .track.ok .track-dot {
+  fill: color-mix(in srgb, var(--accent) 60%, var(--panel));
 }
-.stale .track.accent .track-normal {
+.stale .track.ok .track-normal {
   opacity: 0.7;
 }
 .value.yellow,
@@ -582,11 +588,44 @@ h2 {
 .vector .label {
   text-align: left;
 }
+/* The track sits closer to its own row than to the next */
 .range-row {
-  padding: 2px 0 5px;
+  padding-bottom: 9px;
 }
-.range-row .row {
-  height: calc(var(--row, 26.9px) - 3px);
+.range-row .track {
+  margin-top: -5px;
+}
+.heaters {
+  display: flex;
+  gap: 2ch;
+}
+.heater {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  color: var(--unit);
+  transition:
+    color 0.4s,
+    opacity 0.6s;
+}
+.heater.on {
+  color: var(--value);
+}
+.heater i {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--unknown);
+  border-radius: 50%;
+  transition:
+    background 0.4s,
+    border-color 0.4s;
+}
+.heater.held i {
+  border-radius: 1px;
+}
+.heater.on i {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .track {
   display: block;
@@ -599,7 +638,7 @@ h2 {
   stroke-width: 2;
   stroke-linecap: round;
 }
-.track.accent {
+.track.ok {
   color: var(--accent);
 }
 .track.yellow {
@@ -624,9 +663,16 @@ h2 {
 .track-dot {
   fill: currentColor;
 }
+/* Named, not currentColor: a fade between that and the dimmed mix passes through transparent */
+.track.ok .track-dot {
+  fill: var(--accent);
+}
 @media (max-height: 1100px) {
   .range-row {
-    padding: 0 0 2px;
+    padding-bottom: 1px;
+  }
+  .range-row .track {
+    margin-top: -2px;
   }
 }
 
@@ -671,11 +717,17 @@ h2 {
   fill: none;
 }
 .chart-line {
-  stroke: var(--line);
+  stroke: var(--accent);
   stroke-width: 1.5;
   stroke-linejoin: round;
   stroke-linecap: round;
   animation: wipe 0.9s var(--ease) backwards;
+}
+.chart.yellow .chart-line {
+  stroke: var(--yellow);
+}
+.chart.red .chart-line {
+  stroke: var(--red);
 }
 .chart-track {
   stroke: var(--track);
@@ -777,7 +829,7 @@ h2 {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: conic-gradient(transparent 55%, rgb(104 146 160 / 0.55));
+  background: conic-gradient(transparent 55%, color-mix(in srgb, var(--accent) 40%, transparent));
   mask: radial-gradient(closest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
   animation: turn 2.4s linear infinite;
 }
@@ -799,8 +851,7 @@ h2 {
 .globe-stage canvas {
   position: absolute;
 }
-.globe > .empty,
-.model-stage > .empty {
+.globe > .empty {
   position: absolute;
   top: 12px;
   left: 16px;
@@ -890,7 +941,7 @@ h2 {
   transition: color 0.6s;
 }
 .pass-row.active .label {
-  color: var(--accent);
+  color: var(--value);
 }
 .event {
   height: 22px;
@@ -935,6 +986,12 @@ h2 {
 }
 .limits thead th {
   width: 14%;
+}
+.limits thead .yellow {
+  color: color-mix(in srgb, var(--yellow) 40%, var(--unit));
+}
+.limits thead .red {
+  color: color-mix(in srgb, var(--red) 40%, var(--unit));
 }
 .limits thead th:first-child {
   width: 28%;
@@ -1043,7 +1100,7 @@ h2 {
 }
 .flow-pulse {
   fill: none;
-  stroke: #d5ebf2;
+  stroke: var(--value);
   stroke-width: 1.4;
   stroke-linecap: round;
   stroke-dasharray: 0.05 1;
@@ -1072,11 +1129,14 @@ h2 {
 .flow-text.on .flow-value {
   fill: var(--value);
 }
+.flow-text .flow-unit {
+  fill: var(--unit);
+}
 
 /* -- Commands ------------------------------------------------------------- */
 
 .plan {
-  padding: 14px 16px 0;
+  padding: 14px 13px 0;
 }
 .plan > header {
   display: flex;
@@ -1126,6 +1186,15 @@ h2 {
     flex: none;
   }
 }
+@media (max-width: 1400px) {
+  .plan-tables > .panel,
+  .plan-tables > .panel:first-child {
+    flex: 1 0 auto;
+  }
+  .plan-tables :is(th, td) {
+    padding-right: 5px;
+  }
+}
 .history-scroll {
   flex: 1;
   min-height: 0;
@@ -1134,12 +1203,6 @@ h2 {
 }
 .left-aligned td.value {
   color: var(--value);
-}
-.left-aligned td.refused {
-  color: #e09a94;
-}
-.left-aligned td.waiting {
-  color: var(--accent);
 }
 .left-aligned tbody tr {
   transition: background 0.25s;
@@ -1157,7 +1220,7 @@ h2 {
 }
 .console .panel-head {
   margin: 0;
-  padding: 12px 14px 7px;
+  padding: var(--pad-top) 13px var(--head-gap);
 }
 /* Lists with a hairline thumb instead of the browser's scrollbar */
 .scroll-area {
@@ -1206,7 +1269,7 @@ h2 {
 }
 .console-lines {
   flex: 1 0 auto;
-  padding: 0 14px 14px;
+  padding: 0 13px 13px;
   line-height: 20px;
 }
 .entry {
@@ -1225,17 +1288,15 @@ h2 {
 .line > svg {
   display: block;
 }
-.cmd {
-  color: #8fb0ea;
+.cmd,
+.number {
+  color: var(--value);
 }
 .key {
   color: var(--title);
 }
-.number {
-  color: #bba8e8;
-}
 .word {
-  color: var(--good);
+  color: var(--label);
 }
 .typed span {
   padding: 1px 0;
@@ -1278,7 +1339,7 @@ h2 {
   width: 40%;
   height: 100%;
   border-radius: 2px;
-  background: #8fb0ea;
+  background: var(--accent);
   animation: slide 1.1s ease-in-out infinite alternate;
 }
 

@@ -1,7 +1,7 @@
 import { type CSSProperties, useRef } from "react";
 import { countdown, DASH, num, signed } from "../format";
 import type { LimitKey, Snapshot } from "../types";
-import { useShort, useSize, useWide } from "../useLayout";
+import { useShort, useSize, useTight, useWide } from "../useLayout";
 import { Panel, RangeRow, Row } from "./Panel";
 
 export type Tab = "Orbit" | "Systems" | "Attitude" | "Commands";
@@ -12,6 +12,14 @@ const LAPTOP_HIDES: Record<Tab, Section[]> = {
   Systems: ["orbit"],
   Attitude: ["propulsion", "fsw"],
   Commands: ["state", "fsw"],
+};
+
+/** Dropped as well on the shortest screens. */
+const TIGHT_HIDES: Record<Tab, Section> = {
+  Orbit: "propulsion",
+  Systems: "propulsion",
+  Attitude: "state",
+  Commands: "propulsion",
 };
 
 // Rows and sliders in each section
@@ -42,10 +50,12 @@ function rowHeight(height: number, sections: Section[], chrome: number, slider: 
 export function LeftRail({ tab, snapshot }: { tab: Tab; snapshot: Snapshot | null }) {
   const wide = useWide();
   const short = useShort();
+  const tight = useTight();
   const rail = useRef<HTMLElement>(null);
   const { height } = useSize(rail);
   const shown = (Object.keys(SECTIONS) as Section[]).filter(
-    (id) => wide || !LAPTOP_HIDES[tab].includes(id),
+    (id) =>
+      (wide || !LAPTOP_HIDES[tab].includes(id)) && !(tight && TIGHT_HIDES[tab] === id),
   );
   const row = rowHeight(height, shown, short ? 39 : 46, short ? 9 : 14);
   const show = (id: Section) => shown.includes(id);
@@ -79,7 +89,7 @@ function Orbit({ s }: Props) {
   const abs = (v: number | null | undefined) => (v == null ? null : Math.abs(v));
   const light = o && (o.in_eclipse ? "Eclipse" : "Sunlit");
   return (
-    <Panel title="Orbit" className={freshness(s)} note={light}>
+    <Panel title="Orbit" units={4} className={freshness(s)} note={light}>
       <Row label="Altitude" value={num(o?.alt_m, 2, 1e-3)} unit="km" />
       <Row label="Speed" value={num(o?.speed_m_s, 4, 1e-3)} unit="km/s" />
       <Row
@@ -96,25 +106,25 @@ function Orbit({ s }: Props) {
         label="Period"
         value={num(s?.hk?.period_s, 2, 1 / 60)}
         unit="min"
-        hint="Time For One Orbit"
+        hint="Time for one orbit"
       />
       <Row
         label="Inclination"
         value={num(o?.inclination_deg, 2)}
         unit="°"
-        hint="Tilt Of The Orbit From The Equator"
+        hint="Tilt from the equator"
       />
       <Row
         label="RAAN"
         value={num(o?.raan_deg, 2)}
         unit="°"
-        hint="Right Ascension Of The Ascending Node, The Direction The Orbit Faces Among The Stars"
+        hint="Direction the orbit faces among the stars"
       />
       <Row
         label="Beta Angle"
         value={num(o?.beta_deg, 2)}
         unit="°"
-        hint="Angle Between The Sun And The Orbit's Plane, Which Sets How Long Each Eclipse Lasts"
+        hint="Angle between the Sun and the orbit's plane"
       />
     </Panel>
   );
@@ -150,9 +160,9 @@ function Power({ s }: Props) {
   const hk = s?.hk;
   const soc = limitOf(s, "battery_soc");
   return (
-    <Panel title="Power">
+    <Panel title="Power" units={1}>
       <RangeRow
-        label="Battery"
+        label="Charge"
         value={num(hk?.battery_soc, 2, 100)}
         unit="%"
         tone={soc?.state}
@@ -168,22 +178,21 @@ function Power({ s }: Props) {
   );
 }
 
-function heaterTag(name: string, on: number, mode: number): string | null {
-  if (mode === 1) return `${name} (On)`;
-  if (mode === 2) return `${name} (Off)`;
-  return on ? name : null;
+/** Lit while heating. The dot turns square while a command, not the thermostat, is in charge. */
+function Heater({ name, on, mode }: { name: string; on: number; mode: number }) {
+  return (
+    <span
+      className={`heater${on ? " on" : ""}${mode ? " held" : ""}`}
+      title={mode ? "Held by command" : undefined}
+    >
+      <i />
+      {name}
+    </span>
+  );
 }
 
 function Thermal({ s }: Props) {
   const hk = s?.hk;
-  const heaters = hk
-    ? [
-        heaterTag("Battery", hk.battery_heater_on, hk.battery_heater_mode),
-        heaterTag("Tank", hk.tank_heater_on, hk.tank_heater_mode),
-      ]
-        .filter(Boolean)
-        .join(", ") || "Off"
-    : DASH;
   const temp = (label: string, key: LimitKey, at: number | null | undefined) => {
     const l = limitOf(s, key);
     const monitored = l?.red_low != null && l.red_high != null;
@@ -198,19 +207,29 @@ function Thermal({ s }: Props) {
         normal={monitored ? [l.yellow_low, l.yellow_high] : PANEL_DESIGN_C}
         hint={
           monitored
-            ? `Normal ${num(l.yellow_low, 0)} To ${num(l.yellow_high, 0)} °C, Red Below ${num(l.red_low, 0)} Or Above ${num(l.red_high, 0)} °C`
-            : `Design Range ${num(PANEL_DESIGN_C[0], 0)} To ${num(PANEL_DESIGN_C[1], 0)} °C, No Onboard Alarm`
+            ? `Normal ${num(l.yellow_low, 0)} to ${num(l.yellow_high, 0)} °C`
+            : `Designed for ${num(PANEL_DESIGN_C[0], 0)} to ${num(PANEL_DESIGN_C[1], 0)} °C`
         }
       />
     );
   };
   return (
-    <Panel title="Thermal">
+    <Panel title="Thermal" units={2}>
       {temp("Bus", "bus", hk?.bus_temp_c)}
       {temp("Battery", "battery", hk?.battery_temp_c)}
       {temp("Panels", "panel", hk?.panel_temp_c)}
       {temp("Tank", "tank", hk?.tank_temp_c)}
-      <Row label="Heaters" value={heaters} />
+      <div className="row">
+        <span className="label">Heaters</span>
+        {hk ? (
+          <span className="heaters">
+            <Heater name="Battery" on={hk.battery_heater_on} mode={hk.battery_heater_mode} />
+            <Heater name="Tank" on={hk.tank_heater_on} mode={hk.tank_heater_mode} />
+          </span>
+        ) : (
+          <span className="unknown">{DASH}</span>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -229,28 +248,28 @@ function Radio({ s }: Props) {
   const r = s?.radio;
   let note = null;
   if (s?.status.dumping) note = <span className="pulse">Downlink</span>;
-  else if (r) note = r.in_x_band ? "S-Band, X-Band" : "S-Band";
+  else if (r) note = r.in_x_band ? "S/X-Band" : "S-Band";
   else if (s?.hk && s.status.utc_s != null && !s.status.contact_station)
     note = (
-      <span title="Time Since Loss Of Signal, The Age Of Everything Dimmed">
+      <span title="Time since loss of signal">
         LOS +{countdown(Math.floor(s.status.utc_s) - Math.floor(s.hk.utc_s ?? s.status.utc_s))}
       </span>
     );
   return (
-    <Panel title="Radio" note={note}>
+    <Panel title="Radio" units={3} note={note}>
       <Row label="Elevation" value={num(r?.elevation_deg)} unit="°" />
       <Row label="Azimuth" value={num(r?.azimuth_deg)} unit="°" />
       <Row
         label="Range"
         value={num(r?.range_m, 1, 1e-3)}
         unit="km"
-        hint="Distance To The Station"
+        hint="Distance to the station"
       />
       <Row
         label="Doppler"
         value={signed(r?.doppler_hz, 2, 1e-3)}
         unit="kHz"
-        hint="Radio Frequency Shift From The Craft's Motion, Positive While Approaching"
+        hint="Frequency shift, positive while approaching"
       />
       <RangeRow
         label="Recorder"

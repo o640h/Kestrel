@@ -31,12 +31,12 @@ export function PowerFlow({
   const sources: Leg[] = [
     {
       label: "Arrays",
-      text: watts(num(hk?.array_power_w, 0)),
+      text: num(hk?.array_power_w, 0),
       active: (hk?.array_power_w ?? 0) > 0.5,
     },
     {
       label: "Battery",
-      text: watts(signed(net, 0)),
+      text: signed(net, 0),
       active: Math.abs(net ?? 0) > 0.5,
       reversed: (net ?? 0) > 0,
     },
@@ -44,7 +44,7 @@ export function PowerFlow({
   const split = snapshot?.power?.loads;
   const load = (label: string, value: number | null | undefined): Leg => ({
     label,
-    text: watts(num(value, 0)),
+    text: num(value, 0),
     active: (value ?? 0) > 0.5,
   });
   const loads = [
@@ -105,6 +105,7 @@ export function PowerFlow({
               </text>
               <text x={leg.textX} y={leg.y + 4} textAnchor="end" className="flow-value">
                 {leg.text}
+                {leg.text !== DASH && <tspan className="flow-unit"> W</tspan>}
               </text>
             </g>
           ))}
@@ -113,5 +114,3 @@ export function PowerFlow({
     </Panel>
   );
 }
-
-const watts = (text: string) => (text === DASH ? text : `${text} W`);

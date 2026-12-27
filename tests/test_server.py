@@ -276,8 +276,8 @@ def test_pass_in_progress_keeps_its_rise_and_reports_radio(
 @pytest.mark.parametrize(
     ("event_id", "limit", "value", "text"),
     [
-        (p.EVENT_ECLIPSE_ENTER, 0, 0.987, "Eclipse entry, battery 98.7 %"),
-        (p.EVENT_BAT_HEATER_ON, 0, 4.96, "Battery heater on at 5.0 °C"),
+        (p.EVENT_ECLIPSE_ENTER, 0, 0.987, "Eclipse entry"),
+        (p.EVENT_BAT_HEATER_ON, 0, 4.96, "Battery heater on"),
         (p.EVENT_LIMIT_RED, p.LIMIT_BUS_TEMP_RED, 52.04, "Red limit: bus temperature 52.0 °C"),
         (p.EVENT_LIMIT_YELLOW, p.LIMIT_BAT_SOC_YELLOW, 0.29, "Yellow limit: battery charge 29.0 %"),
         (
@@ -611,6 +611,33 @@ def test_dump_from_a_future_time_does_not_block_later_downloads() -> None:
             assert next_dump().arg_f64 == 1_000.0
 
 
+def test_ground_waits_for_the_session_it_last_asked_for() -> None:
+    """Sessions started by earlier mode requests are passed over, telemetry and all."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+
+            def session(sid: int, mode: str, tick: int) -> None:
+                world.sendto(f"STATUS {sid} {mode} 1 none".encode(), page)
+                world.sendto(make_hk(tick, utc_s=1_000.0 + tick).encode(seq=tick), page)
+
+            last_id = 0xFFFF_FFFE  # session ids wrap round
+            session(last_id, "scenario", 1)
+            poll_until(ground, lambda: ground.last_hk is not None)
+            for mode in ("live", "scenario", "live"):
+                ground.set_mode(mode)
+            session(last_id, "scenario", 2)
+            session(last_id + 1, "live", 3)
+            session(0, "scenario", 4)
+            session(1, "live", 5)
+            poll_until(ground, lambda: ground.last_hk is not None)
+            assert ground.last_hk is not None and ground.last_hk.tick == 5
+            assert ground.mode == "live"
+            assert ground.lost_frames == 0
+
+
 def decode_any_or_none(raw: bytes) -> object:
     try:
         return p.decode_any(raw)
@@ -628,23 +655,23 @@ def poll_until(ground: GroundLink, done: Callable[[], bool]) -> None:
 
 def test_format_lifecycle_and_command_events() -> None:
     assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 0.0)) == (
-        "Flight software started"
+        "Software started"
     )
     assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 108_000.0)) == (
-        "Flight software started after 108,000 s away"
+        "Software started"
     )
     assert format_event(Event(1, 100.0, p.EVENT_FSW_RESTORED, p.SEV_INFO, 0, 125.0)) == (
-        "Flight software restored after 125 s"
+        "Software restored"
     )
     assert (
         format_event(Event(1, 100.0, p.EVENT_CMD_RECEIVED, p.SEV_INFO, 0, float(p.CMD_SET_HEATER)))
-        == "Command accepted: SET_HEATER"
+        == "SET_HEATER accepted"
     )
     assert (
         format_event(
             Event(1, 100.0, p.EVENT_CMD_REJECTED, p.SEV_YELLOW, 0, float(p.CMD_CLEAR_RECORDER))
         )
-        == "Command rejected: CLEAR_RECORDER"
+        == "CLEAR_RECORDER rejected"
     )
 
 

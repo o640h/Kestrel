@@ -42,6 +42,7 @@ Extra flags go to `ground/server.py`:
 
 ```bash
 just run --no-radio-gate             # ignore station contact and stream continuously
+just run --no-save                   # neither load nor save the LIVE state in .kestrel/
 just run-scenario 100 --port 8800    # serve the console on another port
 just run --world-port 9002           # attach to a world.run already on UDP port 9002
 ```

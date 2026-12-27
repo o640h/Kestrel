@@ -31,7 +31,7 @@ export function Passes({ snapshot, rows }: Props & { rows: number }) {
         ))}
         {snapshot && passes.length === 0 && (
           <span className="empty">
-            {snapshot.hk ? "No Pass In 8 Hours" : "Waiting For Telemetry"}
+            {snapshot.hk ? "No Passes" : "Waiting"}
           </span>
         )}
       </div>
@@ -50,7 +50,8 @@ export function Events({ snapshot, rows }: Props & { rows: number }) {
             {events.map((e) => (
               <div
                 className={`event ${e.severity}`}
-                key={`${e.tick}-${e.event_id}-${e.limit}-${e.utc_s}`}
+                // Two commands in one second differ only in their message
+                key={`${e.tick}-${e.event_id}-${e.limit}-${e.utc_s}-${e.message}`}
               >
                 <span className="note">{clock(e.utc_s)}</span>
                 <span>{e.message}</span>
@@ -63,36 +64,38 @@ export function Events({ snapshot, rows }: Props & { rows: number }) {
   );
 }
 
-const LIMIT_NAMES: Record<LimitKey, [name: string, scale: number]> = {
-  battery_soc: ["Charge", 100],
-  bus: ["Bus", 1],
-  battery: ["Battery", 1],
-  panel: ["Panels", 1],
-  tank: ["Tank", 1],
+const LIMIT_NAMES: Record<LimitKey, [name: string, unit: string, scale: number]> = {
+  battery_soc: ["Charge", "%", 100],
+  bus: ["Bus", "°C", 1],
+  battery: ["Battery", "°C", 1],
+  panel: ["Panels", "°C", 1],
+  tank: ["Tank", "°C", 1],
 };
 
 export function Limits({ snapshot }: Props) {
   const limits = snapshot?.limits ?? [];
-  const crossed = limits.filter((l) => l.state !== "ok").length;
   return (
-    <Panel title="Limits" note={crossed > 0 && `${crossed} Crossed`}>
+    <Panel title="Limits">
       <table className="table limits">
         <thead>
           <tr>
             <th />
-            <th>Red</th>
-            <th>Yellow</th>
+            <th className="red">Red</th>
+            <th className="yellow">Yellow</th>
             <th>Value</th>
-            <th>Yellow</th>
-            <th>Red</th>
+            <th className="yellow">Yellow</th>
+            <th className="red">Red</th>
           </tr>
         </thead>
         <tbody>
           {limits.map((l) => {
-            const [name, scale] = LIMIT_NAMES[l.key];
+            const [name, unit, scale] = LIMIT_NAMES[l.key];
             return (
               <tr key={l.key}>
-                <th scope="row">{name}</th>
+                <th scope="row">
+                  {name}
+                  <span className="unit">{unit}</span>
+                </th>
                 <td>{l.red_low == null ? "" : num(l.red_low, 0, scale)}</td>
                 <td>{l.yellow_low == null ? "" : num(l.yellow_low, 0, scale)}</td>
                 <td className={l.value == null ? "unknown" : `value ${l.state}`}>

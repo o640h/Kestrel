@@ -1,6 +1,7 @@
 """Standalone world process: runs Simulation + Rust fsw and streams CCSDS packets to ground."""
 
 import argparse
+import math
 import signal
 import socket
 import sys
@@ -16,6 +17,8 @@ from world.snapshot import DEFAULT_STATE_DIR, restore_live_session, save_live_sn
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 TICK_LOOP_HZ = 20.0
+_REPORT_TICKS = 30  # the recorder's own spacing, so charts look the same at any warp
+_MAX_REPORTS = 64  # per loop, so catching up after a long sleep never overflows UDP buffers
 _SNAPSHOT_BATCH_SIZE = 64  # paced 64 frames per 50 ms tick so UDP buffers never overflow
 
 
@@ -163,6 +166,8 @@ def run_world(
     try:
         while not stop:
             now_mono = time.monotonic()
+            next_mode: RunMode | None = None
+            mode_requests = 0
 
             # 1. Drain control messages and CCSDS telecommands from ground
             while True:
@@ -187,19 +192,11 @@ def run_world(
                         except ValueError:
                             pass
                     elif cmd == "mode" and len(parts) > 2 and parts[2] in ("live", "scenario"):
-                        if mode == "live" and state_dir is not None:
-                            try:
-                                save_live_snapshot(sim, fsw, state_dir)
-                            except OSError:
-                                pass
-                        mode = "live" if parts[2] == "live" else "scenario"
-                        warp = 1 if mode == "live" else 100
-                        session_id = (session_id + 1) & 0xFFFF_FFFF
-                        fsw.close()
-                        sim, fsw = _start_session(config, mode, state_dir=state_dir)
-                        prev_contact_token = _contact_token()
-                        step_accum = 0.0
-                        _send_snapshot()
+                        # Starting LIVE takes seconds, so only the last of several queued requests
+                        # is run. Each still counts, so ground knows which session is its own.
+                        next_mode = "live" if parts[2] == "live" else "scenario"
+                        warp = 1 if next_mode == "live" else 100
+                        mode_requests += 1
                     elif cmd == "quit":
                         stop = True
                         break
@@ -232,6 +229,20 @@ def run_world(
             if idle_timeout_s > 0.0 and (now_mono - last_ground_seen) > idle_timeout_s:
                 break
 
+            if next_mode is not None:
+                if mode == "live" and state_dir is not None:
+                    try:
+                        save_live_snapshot(sim, fsw, state_dir)
+                    except OSError:
+                        pass
+                mode = next_mode
+                session_id = (session_id + mode_requests) & 0xFFFF_FFFF
+                fsw.close()
+                sim, fsw = _start_session(config, mode, state_dir=state_dir)
+                prev_contact_token = _contact_token()
+                step_accum = 0.0
+                _send_snapshot()
+
             # 1b. Trickle any queued snapshot history in safe 64-frame batches
             for _ in range(min(_SNAPSHOT_BATCH_SIZE, len(snapshot_queue))):
                 hk_item = snapshot_queue.popleft()
@@ -249,9 +260,11 @@ def run_world(
                 steps = int(step_accum)
                 step_accum -= steps
 
-            if steps > 0:
+            report_ticks = max(_REPORT_TICKS, math.ceil(steps / _MAX_REPORTS))
+            while steps > 0:
                 prev_tick = sim.tick
-                sim.step(steps)
+                sim.step(min(steps, report_ticks))
+                steps -= sim.tick - prev_tick
                 cur_token = _contact_token()
                 if cur_token != prev_contact_token:
                     prev_contact_token = cur_token

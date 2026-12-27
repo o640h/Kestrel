@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { clock, DASH } from "../format";
-import type { ConsoleState, Snapshot } from "../types";
+import type { Snapshot } from "../types";
 import type { Send } from "../useGround";
-import { useShort, useSize, useWide } from "../useLayout";
+import { useShort, useSize, useTight, useWide } from "../useLayout";
 import { Chart, ChartPanel, EmptyChart, nearest, SERIES, type Series } from "./Chart";
-import { Command, Console } from "./Console";
+import { Command, Console, STATES } from "./Console";
 import { GlobeView } from "./GlobeView";
 import { Panel } from "./Panel";
 import { PowerFlow } from "./PowerFlow";
@@ -32,6 +32,7 @@ export function OrbitTab(props: TabProps) {
   const { snapshot } = props;
   const wide = useWide();
   const short = useShort();
+  const tight = useTight();
   if (!wide)
     return (
       <>
@@ -42,7 +43,7 @@ export function OrbitTab(props: TabProps) {
           <Passes snapshot={snapshot} rows={short ? 4 : 6} />
           <ChartPanel series={SERIES.battery} snapshot={snapshot} />
           <ChartPanel series={SERIES.net} snapshot={snapshot} />
-          <Events snapshot={snapshot} rows={5} />
+          <Events snapshot={snapshot} rows={tight ? 3 : 5} />
           <Console {...props} />
         </aside>
       </>
@@ -96,16 +97,18 @@ const SYSTEM_CHARTS: Series[] = [
 export function SystemsTab(props: TabProps) {
   const { snapshot } = props;
   const short = useShort();
-  const [hover, setHover] = useState<number | null>(null);
+  // Kept as a place on the plot, not a time, so the cursor stays under a still pointer as time runs
+  const [across, setAcross] = useState<number | null>(null);
   const times = snapshot?.history.utc_s ?? [];
-  const missing = hover != null && nearest(times, hover) < 0;
   const window = snapshot?.window ?? null;
+  const hover = across != null && window ? window[0] + across * (window[1] - window[0]) : null;
+  const missing = hover != null && nearest(times, hover) < 0;
   return (
     <>
       <main className="centre">
-        <section className="panel base systems" aria-label="Last Three Orbits">
+        <section className="panel base systems" aria-label="Telemetry">
           <header>
-            <h2>Last Three Orbits</h2>
+            <h2>Telemetry</h2>
             <span>
               {missing && <span className="unknown">Not Received&nbsp; </span>}
               {clock(hover ?? times.at(-1))}
@@ -113,7 +116,7 @@ export function SystemsTab(props: TabProps) {
           </header>
           <div className="chart-grid">
             {SYSTEM_CHARTS.map((s) => (
-              <Chart key={s.key} series={s} snapshot={snapshot} hover={hover} onHover={setHover} />
+              <Chart key={s.key} series={s} snapshot={snapshot} hover={hover} onHover={setAcross} />
             ))}
             <HourAxis window={window} />
             <HourAxis window={window} />
@@ -132,7 +135,11 @@ export function SystemsTab(props: TabProps) {
 function HourAxis({ window }: { window: [number, number] | null }) {
   const ticks: number[] = [];
   if (window)
-    for (let t = Math.ceil(window[0] / 3600) * 3600; t < window[1]; t += 3600) ticks.push(t);
+    {
+    // An hour right at the left edge is left out, as half its label would hang outside the chart
+    const from = window[0] + 0.08 * (window[1] - window[0]);
+    for (let t = Math.ceil(from / 3600) * 3600; t < window[1]; t += 3600) ticks.push(t);
+  }
   return (
     <div className="hour-axis" aria-hidden="true">
       {window &&
@@ -148,23 +155,23 @@ function HourAxis({ window }: { window: [number, number] | null }) {
 // -- Attitude ------------------------------------------------------------------------------------
 
 const MODES = [
-  ["Nadir", "Imaging, downlink"],
-  ["Target", "Slew to site"],
+  ["Nadir", "Imaging"],
+  ["Target", "Tracking"],
   ["Sun", "Charging"],
-  ["Edge-On", "Low drag"],
-  ["Pitch-Up", "High drag"],
+  ["Edge-On", "Low Drag"],
+  ["Pitch-Up", "High Drag"],
 ];
 
 export function AttitudeTab(props: TabProps) {
   const { snapshot } = props;
   const wide = useWide();
   const short = useShort();
+  const tight = useTight();
   return (
     <>
       <main className={wide ? "centre with-charts" : "centre"}>
         <section className="panel base model-stage" aria-label="Spacecraft">
           <SpacecraftModel />
-          <span className="empty">Phase 7</span>
         </section>
         {wide && (
           <div className="rail middle">
@@ -198,11 +205,13 @@ export function AttitudeTab(props: TabProps) {
           axes={["X", "Y", "Z"]}
           rows={["Speed rpm", "Momentum %", "Torque µN·m", "Magnetorquer %"]}
         />
-        <AxisTable
-          title="Disturbance"
-          axes={["X", "Y", "Z"]}
-          rows={["Gravity Gradient", "Magnetic", "Aerodynamic"]}
-        />
+        {!tight && (
+          <AxisTable
+            title="Disturbance"
+            axes={["X", "Y", "Z"]}
+            rows={["Gravity Gradient", "Magnetic", "Aerodynamic"]}
+          />
+        )}
         {!wide && !short && (
           <section className="panel chart-panel" aria-label="Pointing Error">
             <EmptyChart title="Pointing Error" />
@@ -239,15 +248,6 @@ function AxisTable({ title, axes, rows }: { title: string; axes: string[]; rows:
 
 // -- Commands ------------------------------------------------------------------------------------
 
-const STATE_NAMES: Record<ConsoleState, [name: string, tone: string]> = {
-  pending: ["Running", "waiting"],
-  ok: ["Done", ""],
-  rejected: ["Refused", "refused"],
-  no_contact: ["Refused", "refused"],
-  timeout: ["Lost", "refused"],
-  error: ["Refused", "refused"],
-};
-
 const STEP_COLUMNS: [name: string, width: number][] = [
   ["Step", 13],
   ["Start", 16],
@@ -274,12 +274,9 @@ export function CommandsTab(props: TabProps) {
       <main className="centre">
         <section className="panel plan" aria-label="Plan">
           <header>
-            <div>
-              <h2>No Plan</h2>
-              <span>Phase 6</span>
-            </div>
+            <h2>No Plan</h2>
             <div className="plan-actions">
-              {["Rehearse At 100×", "Reject", "Approve"].map((label) => (
+              {["Rehearse", "Reject", "Approve"].map((label) => (
                 <button type="button" className="button" key={label} disabled>
                   {label}
                 </button>
@@ -309,14 +306,16 @@ export function CommandsTab(props: TabProps) {
               </thead>
               <tbody>
                 {history.map((row) => {
-                  const [name, tone] = STATE_NAMES[row.state];
+                  const [name, tone] = STATES[row.state];
                   return (
                     <tr key={row.id}>
                       <td className="value">{clock(row.utc_s)}</td>
                       <td>
                         <Command text={row.text} />
                       </td>
-                      <td className={tone}>{name}</td>
+                      <td>
+                        <span className={tone}>{name}</span>
+                      </td>
                       <td>{row.response}</td>
                     </tr>
                   );

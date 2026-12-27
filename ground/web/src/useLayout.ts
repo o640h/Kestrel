@@ -17,6 +17,9 @@ export const useWide = mediaHook("(min-width: 2200px)");
 /** Short screens, such as a laptop at 1440 x 900. */
 export const useShort = mediaHook("(max-height: 1100px)");
 
+/** The shortest laptops, such as 1280 x 720. */
+export const useTight = mediaHook("(max-height: 799px)");
+
 /** Tracks the size of an element's content box in CSS pixels. */
 export function useSize(ref: RefObject<HTMLElement | null>) {
   const [size, setSize] = useState({ width: 0, height: 0 });

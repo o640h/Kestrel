@@ -1,5 +1,34 @@
 # Changelog
 
+## 27/12/26
+
+### Added
+
+- `--no-save` for `just run` and `just run-scenario`, which leaves the saved LIVE state alone.
+
+### Changed
+
+- Less text throughout: statuses are one or two words, events drop readings shown elsewhere, and notes that repeated what the panel already shows are gone.
+- One muted tone for every line, mark and link in the console, in place of a mix of blues, green and purple. Text is grey, active things are brighter, and only amber and red stand out.
+- Heaters have a fixed place each in Thermal, with a dot that lights while heating and turns square while a command is holding it.
+- A crossed limit colours its whole slider and its chart, not just the number.
+- Numbers line up in the left rail whatever their unit, and each slider sits closer to its own row.
+- Limits shows units, battery charge is called Charge throughout, net power always shows its sign, and History uses the console's words for a command's result.
+
+### Fixed
+
+- A station's name stays on one side of its dot, instead of jumping across during contact.
+- Commands accepted in the same second no longer leave repeated, out-of-order rows in Events.
+- The chart cursor stays under a still pointer at high warp, instead of sliding off with the data.
+- Slider dots no longer vanish for a moment as contact begins.
+- The console shows new commands again when the server restarts after a `CLEAR`.
+- Battery, Arrays, Load and Recorder chart axes no longer go below zero.
+- Switching quickly between Live and Scenario lands on the last mode asked for, without passing through the others or dropping frames.
+- `Follow` works above 100×, where the camera otherwise holds still.
+- Charts no longer show false gaps at 1000×: the world reports at least every 30 s of mission time.
+- `HELP` keeps its place among later commands, and half-typed text survives a tab change or a look through history.
+- Everything fits on a 1280 × 720 screen.
+
 ## 26/12/26
 
 ### Added

@@ -101,6 +101,8 @@ class GroundLink:
         self._seen_events: dict[tuple[int, int, int, float, float | None], None] = {}
         self._session_id: int | None = None
         self._awaiting_session: bool = False
+        # The world adds one to its session id per mode request, so this is the session asked for
+        self._wanted_session_id: int | None = None
         # Random starting seq_id so a restarted ground attaching to a live world won't
         # collide with fsw's last-command deduplication slot.
         self._next_cmd_seq_id: int = secrets.randbelow(0xFFFF_0000) + 1
@@ -201,7 +203,16 @@ class GroundLink:
         self.events.clear()
         self._seen_events.clear()
         self._awaiting_session = True
+        latest = self._session_id if self._wanted_session_id is None else self._wanted_session_id
+        if latest is not None:
+            self._wanted_session_id = (latest + 1) & 0xFFFF_FFFF
         self._send_ctrl(f"mode {mode}")
+
+    def _is_wanted(self, sid: int) -> bool:
+        """Whether this is the session last asked for, or one started since by another client."""
+        if self._wanted_session_id is None:
+            return sid != self._session_id
+        return (sid - self._wanted_session_id) & 0xFFFF_FFFF < 0x8000_0000
 
     def stale_seconds(self) -> float | None:
         """Seconds since the last Housekeeping packet arrived (None if never received)."""
@@ -254,6 +265,8 @@ class GroundLink:
                         warp_val = max(1, int(parts[3]))
                     except ValueError:
                         continue
+                    if self._awaiting_session and not self._is_wanted(sid):
+                        continue  # a session already left behind
                     prev_contact = self.contact_station
                     if self._session_id is not None and sid != self._session_id:
                         self.last_hk = None
@@ -264,8 +277,8 @@ class GroundLink:
                         self.events.clear()
                         self._seen_events.clear()
                         prev_contact = None
-                    if self._awaiting_session and sid != self._session_id:
-                        self._awaiting_session = False
+                    self._awaiting_session = False
+                    self._wanted_session_id = None
                     self._session_id = sid
                     self.mode = "live" if parts[2] == "live" else "scenario"
                     self.warp = warp_val

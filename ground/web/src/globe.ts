@@ -117,7 +117,7 @@ interface Program {
 
 /** Colours set by the --globe-* variables in styles.css. */
 const SURFACE = ["sea", "land", "mountains", "valleys", "coast", "air", "lights"] as const;
-const LINES = ["grid", "orbit"] as const;
+const LINES = ["grid", "orbit", "contact"] as const;
 
 const UNIFORMS = ["c", "sz", "k", "ps", "E", "N", "F", "sun", ...SURFACE];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -136,7 +136,7 @@ export class Globe {
   private readonly lights: Program;
   private readonly lightCount: number;
   private surfaceColours: Record<string, Vec3> = {};
-  private lineColours = { grid: "", orbit: "" };
+  private lineColours = { grid: "", orbit: "", contact: "" };
   /** The variables as last read, to tell whether any has been edited. */
   private palette = "";
   /** What was last drawn, to tell whether anything has visibly moved. */
@@ -189,7 +189,7 @@ export class Globe {
       const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
       this.surfaceColours[name] = [r! / 255, gr! / 255, b! / 255];
     }
-    this.lineColours = { grid: read("grid"), orbit: read("orbit") };
+    this.lineColours = { grid: read("grid"), orbit: read("orbit"), contact: read("contact") };
     return true;
   }
 
@@ -304,7 +304,7 @@ export class Globe {
       if (!q[2]) continue;
       if (s.in_contact && at[2]) {
         g.globalAlpha = 0.7;
-        g.strokeStyle = "#78a9b8";
+        g.strokeStyle = this.lineColours.contact;
         g.lineWidth = 0.8;
         g.beginPath();
         g.moveTo(q[0], q[1]);
@@ -312,20 +312,19 @@ export class Globe {
         g.stroke();
         g.globalAlpha = 1;
       }
-      g.fillStyle = s.in_contact ? "#78a9b8" : "#7f8d91";
+      g.fillStyle = s.in_contact ? this.lineColours.contact : "#858585";
       disc(g, q, 2);
-      // The name sits on the side away from the craft
-      const left = s.in_contact && at[2] && at[0] > q[0];
-      const x = left ? q[0] - 9 - g.measureText(s.name).width : q[0] + 9;
+      // Always on the same side, as a name that changes sides looks like a station that moved
+      const x = q[0] + 9;
       const nudge = this.clearOf(at, s.name, x, q[1], now);
-      this.label(s.name, x, q[1] + nudge, s.in_contact ? "#b9d3db" : "#90928d");
+      this.label(s.name, x, q[1] + nudge, s.in_contact ? this.lineColours.contact : "#9a9a9a");
     }
     if (at[2]) {
-      g.fillStyle = "rgba(244,244,239,.14)";
+      g.fillStyle = "rgba(237,237,237,.14)";
       disc(g, at, 8);
-      g.fillStyle = "#f4f4ef";
+      g.fillStyle = "#ededed";
       disc(g, at, 2.8);
-      this.label("Kestrel", at[0] + 13, at[1], "#f4f4ef");
+      this.label("Kestrel", at[0] + 13, at[1], "#ededed");
     }
   }
 
@@ -422,7 +421,7 @@ export class Globe {
     const flat = Math.hypot(centre[0], centre[1]) || 1;
     const a: Vec3 = [-centre[1] / flat, centre[0] / flat, 0];
     const b: Vec3 = [-centre[2] * a[1], centre[2] * a[0], centre[0] * a[1] - centre[1] * a[0]];
-    g.strokeStyle = "#78a9b8";
+    g.strokeStyle = this.lineColours.contact;
     g.lineWidth = 1;
     for (const phase of [0, 0.5]) {
       const t = (now / 1000 / RIPPLE_S + phase) % 1;
