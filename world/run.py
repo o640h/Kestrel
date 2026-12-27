@@ -5,6 +5,7 @@ import signal
 import socket
 import sys
 import time
+from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from world.snapshot import DEFAULT_STATE_DIR, restore_live_session, save_live_sn
 
 DEFAULT_MISSION = Path("missions/sso.toml")
 TICK_LOOP_HZ = 20.0
+_SNAPSHOT_BATCH_SIZE = 64  # paced 64 frames per 50 ms tick so UDP buffers never overflow
 
 
 def _start_session(
@@ -47,30 +49,29 @@ def collect_snapshot(
         return frames, list(sim.events)
 
     # Out of contact: send telemetry from the last real pass (not present-time data),
-    # so LOS counts genuinely from that pass and charts start with real history.
+    # so LOS counts genuinely from that pass and charts start with full pre-pass history.
     if sim.last_contact_hk is not None:
         cutoff_utc = sim.last_contact_hk.utc_s
         frames: list[Housekeeping] = []
         events: list[Event] = []
-        # Pull up to 2 pages (~64 mins) of recorded history up to the last pass
+        # Pull all recorded pages up to the last pass (up to full 512-frame recorder)
         try:
-            since = max(0.0, cutoff_utc - 120 * 30.0)
-            _, page1, evs = fsw.send_command(
-                Command(seq_id=0, cmd_id=CMD_DUMP_STORED, arg_u64=0, arg_f64=since)
-            )
-            pages = list(page1)
-            if len(page1) >= 64 and page1[-1].utc_s < cutoff_utc:
-                _, page2, _ = fsw.send_command(
+            since = 0.0
+            for page_idx in range(10):
+                _, page, evs = fsw.send_command(
                     Command(
                         seq_id=0,
                         cmd_id=CMD_DUMP_STORED,
-                        arg_u64=1,
-                        arg_f64=page1[-1].utc_s + 1e-3,
+                        arg_u64=0 if page_idx == 0 else 1,
+                        arg_f64=since,
                     )
                 )
-                pages.extend(page2)
-            frames.extend(hk_item for hk_item in pages if hk_item.utc_s <= cutoff_utc)
-            events.extend(ev for ev in evs if ev.utc_s <= cutoff_utc)
+                if page_idx == 0:
+                    events.extend(ev for ev in evs if ev.utc_s <= cutoff_utc)
+                frames.extend(hk_item for hk_item in page if hk_item.utc_s <= cutoff_utc)
+                if len(page) < 64 or page[-1].utc_s >= cutoff_utc:
+                    break
+                since = page[-1].utc_s + 1e-3
         except TimeoutError:
             pass
         frames.append(sim.last_contact_hk)
@@ -121,6 +122,7 @@ def run_world(
     seq_ack = 0
     step_accum = 0.0
     last_loop = time.monotonic()
+    snapshot_queue: deque[Housekeeping] = deque()
 
     def _contact_token() -> str:
         if not radio_gated:
@@ -143,11 +145,15 @@ def run_world(
 
     def _send_snapshot() -> None:
         nonlocal seq_hk, seq_ev
+        snapshot_queue.clear()
         _send_status()
         frames, events = collect_snapshot(sim, fsw, _in_contact())
-        for hk_item in frames:
-            _send_packet(hk_item.encode(seq=seq_hk))
+        if frames:
+            # Send the newest frame immediately so ground populates on the first poll,
+            # then trickle older recorded history in 64-frame batches to avoid UDP drops.
+            _send_packet(frames[-1].encode(seq=seq_hk))
             seq_hk = (seq_hk + 1) & 0x3FFF
+            snapshot_queue.extend(frames[:-1])
         for ev in events:
             _send_packet(ev.encode(seq=seq_ev))
             seq_ev = (seq_ev + 1) & 0x3FFF
@@ -225,6 +231,12 @@ def run_world(
                 break
             if idle_timeout_s > 0.0 and (now_mono - last_ground_seen) > idle_timeout_s:
                 break
+
+            # 1b. Trickle any queued snapshot history in safe 64-frame batches
+            for _ in range(min(_SNAPSHOT_BATCH_SIZE, len(snapshot_queue))):
+                hk_item = snapshot_queue.popleft()
+                _send_packet(hk_item.encode(seq=seq_hk))
+                seq_hk = (seq_hk + 1) & 0x3FFF
 
             # 2. Advance simulation on fixed 1 s ticks
             elapsed_wall = min(0.5, now_mono - last_loop)

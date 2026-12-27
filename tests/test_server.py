@@ -701,3 +701,22 @@ def test_set_heater_and_clear_recorder_commands_and_acks(
     bridge.poll()
     assert bridge.console[-1].state == "ok"
     assert bridge.console[-1].response == "512 Cleared"
+
+
+def test_history_bucketing_keeps_three_orbits_across_1hz_passes() -> None:
+    """1 Hz live pass bursts must not evict older 30 s recorded orbits from GroundLink.history."""
+    gl = object.__new__(GroundLink)
+    gl._history_by_tick = {}
+    # 5 hours of 30 s recorded history (600 buckets)
+    for tick in range(0, 18_000, 30):
+        gl._record_history(make_hk(tick))
+    # Two 10-minute live passes at 1 Hz (1,200 frames)
+    for tick in range(18_000, 18_600):
+        gl._record_history(make_hk(tick))
+    for tick in range(23_700, 24_300):
+        gl._record_history(make_hk(tick))
+
+    hist = gl.history
+    assert hist[0].tick == 0  # earliest orbit was not evicted by the 1,200 live frames
+    assert hist[-1].tick == 24_299
+    assert len(hist) <= 1024

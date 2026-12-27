@@ -29,6 +29,7 @@ _CHILD_IDLE_TIMEOUT_S = 5.0
 _DUMP_PAGE_SIZE = 64
 _DUMP_RETRY_S = 2.0
 _HISTORY_MAX_FRAMES = 1024
+_HISTORY_STRIDE_TICKS = 30  # 1024 x 30 s = ~8.5 h (> 5 orbits), immune to 1 Hz pass bursts
 _SEEN_EVENTS_MAX = 1024  # far more than the onboard log can ever replay
 
 
@@ -130,7 +131,10 @@ class GroundLink:
         return [self._history_by_tick[k] for k in sorted(self._history_by_tick)]
 
     def _record_history(self, hk: Housekeeping) -> None:
-        self._history_by_tick[hk.tick] = hk
+        bucket = hk.tick // _HISTORY_STRIDE_TICKS
+        existing = self._history_by_tick.get(bucket)
+        if existing is None or hk.tick >= existing.tick:
+            self._history_by_tick[bucket] = hk
         if len(self._history_by_tick) > _HISTORY_MAX_FRAMES:
             oldest = min(self._history_by_tick)
             del self._history_by_tick[oldest]
