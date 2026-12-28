@@ -1,6 +1,8 @@
 #include "check.hpp"
 #include "thermal.hpp"
 
+#include <limits>
+
 using namespace kestrel;
 
 namespace {
@@ -18,6 +20,14 @@ void hysteresis_holds_state_between_setpoints() {
     check(step_battery(heaters, 7.9));
     check(!step_battery(heaters, 8.0));
     check(!step_battery(heaters, 5.0));
+}
+
+void dead_sensor_turns_the_heater_off() {
+    HeaterController heaters;
+    check(step_battery(heaters, 4.0));
+    check(!step_battery(heaters, std::numeric_limits<double>::quiet_NaN()));
+    check(!step_battery(heaters, -std::numeric_limits<double>::infinity()));
+    check(step_battery(heaters, 4.0)); // and it works again once the sensor does
 }
 
 void each_heater_reports_its_own_change() {
@@ -56,6 +66,7 @@ void auto_mode_ignores_a_duration() {
 
 int main() {
     hysteresis_holds_state_between_setpoints();
+    dead_sensor_turns_the_heater_off();
     each_heater_reports_its_own_change();
     override_counts_down_then_returns_to_auto();
     red_limit_cancels_override();

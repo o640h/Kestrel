@@ -1,15 +1,18 @@
 #include "thermal.hpp"
 
+#include <cmath>
+
 namespace kestrel {
 
 namespace {
 
 bool hysteresis(bool currently_on, double temp_c, double on_c, double off_c) noexcept {
+    // Off with a dead sensor: the bus alone keeps the battery and tank inside their limits
+    if (!std::isfinite(temp_c) || temp_c >= off_c) {
+        return false;
+    }
     if (temp_c < on_c) {
         return true;
-    }
-    if (temp_c >= off_c) {
-        return false;
     }
     return currently_on;
 }

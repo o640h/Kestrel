@@ -36,7 +36,8 @@ public:
     explicit OrbitTracker(std::uint32_t start_orbit) noexcept;
     explicit OrbitTracker(const OrbitSnapshot& saved) noexcept;
 
-    /// Update the tracker with the latest position sample.
+    /// Update the tracker with the latest position. A broken latitude is skipped, so a crossing
+    /// it hides is still counted from the next good one.
     OrbitReading update(double utc_s, double lat_deg, double alt_m) noexcept;
 
     [[nodiscard]] const OrbitSnapshot& snapshot() const noexcept {

@@ -63,14 +63,6 @@ public:
         return std::span(items_).first(len_);
     }
 
-    [[nodiscard]] std::uint64_t tick() const noexcept {
-        return tick_;
-    }
-
-    [[nodiscard]] double utc_s() const noexcept {
-        return utc_s_;
-    }
-
     bool operator==(const TickEvents&) const = default;
 
 private:

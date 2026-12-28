@@ -79,6 +79,30 @@ void stale_old_tick_is_ignored() {
     check(fsw.state().steps_executed == 2);
 }
 
+void corrupt_tick_number_does_not_silence_later_ticks() {
+    FlightSoftware fsw(1'000.0, 1);
+    check(fsw.step(sample_sensor(100)).has_value());
+    check(!fsw.step(sample_sensor(std::uint64_t{1} << 60U)).has_value());
+    check(!fsw.step(sample_sensor(101 + MAX_TICK_JUMP)).has_value());
+    check(fsw.step(sample_sensor(101)).has_value());
+}
+
+void broken_clock_counts_on_so_stored_data_can_be_downloaded() {
+    FlightSoftware fsw(1'000.0, 1);
+    (void)fsw.step(sample_sensor(28)); // utc_s = 1028
+    SensorTick broken = sample_sensor(30);
+    broken.utc_s = std::numeric_limits<double>::quiet_NaN();
+    broken.battery_soc = 0.2;
+    const StepOutput out = must_step(fsw, broken);
+    check(out.hk.utc_s == 1'030.0 && out.hk.met_s == 30.0);
+
+    Buffers dump;
+    const Command cmd{.cmd_id = CMD_DUMP_STORED, .arg_f64 = 1'030.0};
+    const CommandResult result = fsw.handle_command(cmd, dump.hk, dump.ev);
+    check(result.hk_count == 1 && result.event_count == 1);
+    check(dump.ev[0].event_id == EVENT_LIMIT_YELLOW);
+}
+
 void sunlit_even_when_deck_power_is_zero_near_horizon() {
     FlightSoftware fsw(1'000.0, 1);
     const StepOutput out = must_step(fsw, sample_sensor(1, 1, 0.0));
@@ -391,7 +415,10 @@ void clear_recorder_resets_stored_frames_and_is_idempotent() {
     check(first.event_count == 1);
     check(fsw.state().recorder.len() == 0);
 
-    // Recording a new frame, then resending the old CLEAR_RECORDER seq_id must not clear it
+    // Other commands and a new frame, then a late resend of CLEAR_RECORDER must not clear it
+    for (std::uint32_t seq_id = 21; seq_id < 20 + RECENT_ACKS; ++seq_id) {
+        (void)fsw.handle_command({.seq_id = seq_id, .cmd_id = CMD_PING}, out.hk, out.ev);
+    }
     (void)fsw.step(sample_sensor(90));
     check(fsw.state().recorder.len() == 1);
     const CommandResult resent = fsw.handle_command(clear_cmd, out.hk, out.ev);
@@ -405,6 +432,8 @@ void clear_recorder_resets_stored_frames_and_is_idempotent() {
 int main() {
     resent_tick_returns_saved_reply_without_stepping_twice();
     stale_old_tick_is_ignored();
+    corrupt_tick_number_does_not_silence_later_ticks();
+    broken_clock_counts_on_so_stored_data_can_be_downloaded();
     sunlit_even_when_deck_power_is_zero_near_horizon();
     polar_geodetic_altitude_does_not_inflate_period();
     period_locks_onto_measured_ascending_node_crossings();

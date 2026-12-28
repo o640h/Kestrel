@@ -84,13 +84,17 @@ CommandResult FlightSoftware::handle_command(const Command& cmd, std::span<House
     }
 
     // Deduplicate resent non-dump commands so side effects and events only happen once
-    if (state_.last_ack && state_.last_ack->seq_id == cmd.seq_id &&
-        state_.last_ack->cmd_id == cmd.cmd_id) {
-        return {.ack = *state_.last_ack};
+    auto& acks = state_.recent_acks;
+    const auto* const seen = std::ranges::find_if(acks, [&](const CommandAck& ack) {
+        return ack.seq_id == cmd.seq_id && ack.cmd_id == cmd.cmd_id;
+    });
+    if (seen != acks.end()) {
+        return {.ack = *seen};
     }
 
     const CommandAck ack = execute(cmd);
-    state_.last_ack = ack;
+    std::ranges::rotate(acks, acks.end() - 1); // brings the oldest to the front, to be replaced
+    acks.front() = ack;
 
     const bool accepted = ack.status == ACK_OK;
     const Event ev{
@@ -153,13 +157,24 @@ CommandAck FlightSoftware::set_heater(const Command& cmd) noexcept {
 }
 
 std::optional<StepOutput> FlightSoftware::step(const SensorTick& sensor) noexcept {
-    if (state_.last_reply && sensor.tick <= state_.last_reply->hk.tick) {
-        return sensor.tick == state_.last_reply->hk.tick ? state_.last_reply : std::nullopt;
+    double utc_s = std::isfinite(sensor.utc_s) ? sensor.utc_s : state_.epoch_s;
+    if (state_.last_reply) {
+        const Housekeeping& last = state_.last_reply->hk;
+        if (sensor.tick == last.tick) {
+            return state_.last_reply;
+        }
+        if (sensor.tick < last.tick || sensor.tick - last.tick > MAX_TICK_JUMP) {
+            return std::nullopt;
+        }
+        // With a broken clock, count on from the last good time so stored data stays downloadable
+        if (!std::isfinite(sensor.utc_s)) {
+            utc_s = last.utc_s + static_cast<double>(sensor.tick - last.tick);
+        }
     }
     state_.steps_executed += 1;
 
-    const OrbitReading orbit = state_.orbit.update(sensor.utc_s, sensor.lat_deg, sensor.alt_m);
-    TickEvents events(sensor.tick, sensor.utc_s);
+    const OrbitReading orbit = state_.orbit.update(utc_s, sensor.lat_deg, sensor.alt_m);
+    TickEvents events(sensor.tick, utc_s);
     const std::optional<double> away_s = std::exchange(pending_restored_away_s_, std::nullopt);
     if (state_.steps_executed == 1) {
         events.push(EVENT_FSW_STARTED, SEV_INFO, away_s.value_or(0.0));
@@ -199,8 +214,8 @@ std::optional<StepOutput> FlightSoftware::step(const SensorTick& sensor) noexcep
     const std::uint8_t tank_heater_on = heaters.tank.on ? 1 : 0;
     const Housekeeping hk{
         .tick = sensor.tick,
-        .utc_s = sensor.utc_s,
-        .met_s = std::fmax(sensor.utc_s - state_.epoch_s, 0.0), // unlike std::max, NaN gives 0
+        .utc_s = utc_s,
+        .met_s = std::max(utc_s - state_.epoch_s, 0.0),
         .x_m = sensor.x_m,
         .y_m = sensor.y_m,
         .z_m = sensor.z_m,

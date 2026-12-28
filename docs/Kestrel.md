@@ -7,7 +7,7 @@ It starts as a basic satellite and grows: power, thermal, comms, propulsion, a m
 ## Ground Rules
 
 - Learning project. Mostly handwritten code, with AI assistance. I write fsw myself and use AI to explain and review it.
-- fsw is C++20 (it began in Rust and was ported during Phase 3). world is Python; ground starts as a lightweight Python/Textual TUI (Phases 1–2) and moves to a thin TypeScript/React web console in Phase 3.
+- fsw is C++20 (it began in Rust and was ported during Phase 3). world is Python. ground is Python with a thin TypeScript/React web console, which replaced the Textual terminal UI of Phases 1–2.
 - Hand-code the physics. Libraries (`scipy`, `pymsis`, `skyfield`) appear **only in tests**, as reference answers my code must match.
 - fsw has no external dependencies: matrix maths is hand-written with fixed sizes, so it never allocates on the heap, and so are the estimators.
 - Every phase ends with a check against something known, **and something new on screen**.
@@ -27,14 +27,13 @@ Linux is the primary environment, developed natively. WSL2 on the Windows deskto
 | Python                      | uv, Ruff, pytest                                        |
 | C++ tests                   | CTest                                                   |
 | Commands                    | `just`                                                  |
-| Packet inspection (Phase 3) | ?                                                       |
 | Source and CI               | Git, GitHub Actions                                     |
 
 ```
 kestrel/
   fsw/        C++20 (CMake)
   world/      Python
-  ground/     Python
+  ground/     Python, with the web console in ground/web (TypeScript)
   protocol/   packet definitions + generator
   missions/
   tests/      cross-process tests
@@ -233,7 +232,7 @@ The orbit does not need to be integrated at 50 Hz: a 1 s RK4 step is already far
 
 Monochrome dark ops console: calm alignment, high information density, and colour reserved for state and warnings.
 
-- **Phases 1–2 (Textual TUI):** a lightweight terminal console with quiet columns, lowercase dim labels, near-white values, and a flat Natural Earth braille ground track (kept as a lightweight CLI view later).
+- **Phases 1–2 (Textual TUI):** a lightweight terminal console with quiet columns, lowercase dim labels, near-white values, and a flat Natural Earth braille ground track. Removed once the web console replaced it.
 - **Phase 3+ (Web console):** a thin TypeScript/React frontend driven by telemetry and commands over WebSocket from the `ground` process (no physics in the browser):
   - **Centre:** 3D dark globe with city lights, orbit arc, ground station links, and pass footprints.
   - **Left rail:** compact subsystem readouts (orbit, ECI state vector, power, thermal, propulsion, radio, flight software) with subtle range bars.
@@ -443,8 +442,8 @@ ground  <-UDP->  world  <-UDP->  fsw
 
 - **world** holds the truth: orbit, atmosphere, Sun, tides, clouds and hardware physics. It also models the radio link, so ground packets only get through when a station can see Kestrel.
 - **fsw** sees only sensor readings (with noise, bias and failures) and sends only actuator commands. It has to *estimate* its state, and it can be wrong.
-- **ground** is a Textual terminal app: pass bar, live or stale telemetry, stored-data dumps, a command queue with responses, plots (altitude, battery, propellant), and a ground-track map.
-- **Languages:** world and ground are Python, fsw is C++20, over UDP sockets.
+- **ground** is a Python server with a web console: pass schedule, live or stale telemetry, stored-data dumps, commands with their responses, charts, and a 3D globe. All physics stays in Python; the browser only draws.
+- **Languages:** world and ground are Python, fsw is C++20, over UDP sockets. The browser page is TypeScript, fed by ground over a WebSocket.
 - **Runs:** a SCENARIO starts from a file (start time, initial orbit, solar activity, propellant load, random seed). LIVE starts from the insertion epoch and the last snapshot.
 - **Tides and clouds** are synthetic: per-site tides from two harmonics (M2 at 12.42 h, S2 at 12.00 h) for a realistic spring–neap cycle, and per-site weather as a persistent random process.
 
@@ -475,12 +474,14 @@ ground  <-UDP->  world  <-UDP->  fsw
 | Thruster fails to start | Restart, then replan without thrust, then Safe |
 | Propellant gauge disagrees with usage history | Flag, widen margins, prefer the conservative estimate |
 | Tank too cold or too hot | Heater control, limit thrusting |
+| Temperature sensor fails | Red limit, that heater off: the bus alone keeps the battery and tank inside their limits |
 | Power deficit or battery cell failure | Shed loads, cut thrust duty, replan |
 | Wing fails to latch after deployment | Retry the release, then fly with reduced power and an offset centre of pressure |
 | GNSS dropout | Propagate onboard while drag uncertainty grows |
 | Wheel failure or wheels saturating | Three-wheel control, momentum dump with magnetorquers |
 | Star tracker blinded | Fall back to Sun sensor, magnetometer and gyros |
 | Clock drift | `TIME_SYNC`, timing margins |
+| Clock reading lost | Count on from the last good time, one second per tick |
 | Recorder full | Overwrite by priority |
 | Propellant below de-orbit reserve | End of Life |
 

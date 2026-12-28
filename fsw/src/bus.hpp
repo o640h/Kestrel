@@ -7,12 +7,18 @@
 #include "recorder.hpp"
 #include "thermal.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 
 namespace kestrel {
+
+/// How far one tick may jump ahead. World never skips any, so a bigger jump is a corrupt number.
+inline constexpr std::uint64_t MAX_TICK_JUMP = 60;
+/// How many numbered commands are remembered, so a late resend is answered but not run again.
+inline constexpr std::size_t RECENT_ACKS = 8;
 
 /// Everything fsw emits for one tick (fixed-size, zero heap allocation).
 struct StepOutput {
@@ -41,7 +47,7 @@ struct FlightState {
     EventLog event_log;
     TelemetryRecorder recorder;
     std::optional<StepOutput> last_reply = std::nullopt;
-    std::optional<CommandAck> last_ack = std::nullopt;
+    std::array<CommandAck, RECENT_ACKS> recent_acks{}; // newest first, `seq_id` 0 = empty
 };
 
 /// Core onboard flight software (no networking, zero heap allocation).
@@ -55,7 +61,7 @@ public:
 
     /// Handle one SensorTick in lockstep.
     /// - Duplicate tick (== last): returns the saved reply without re-stepping.
-    /// - Stale old tick (< last): returns nothing (ignored).
+    /// - Stale old tick (< last) or a jump past MAX_TICK_JUMP: returns nothing (ignored).
     /// - New tick (> last): steps once, saves the reply, and returns it.
     [[nodiscard]] std::optional<StepOutput> step(const SensorTick& sensor) noexcept;
 
