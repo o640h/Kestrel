@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 using namespace kestrel;
 
@@ -23,6 +24,13 @@ void period_falls_back_to_kepler_then_locks_onto_measured_crossings() {
     const OrbitReading second = tracker.update(5'711.0, 0.5, 525'000.0);
     check(second.orbit_num == 3);
     check(std::abs(second.period_s - 5'700.0) < 1e-6);
+}
+
+void broken_latitude_at_the_crossing_does_not_lose_an_orbit() {
+    OrbitTracker tracker(1);
+    (void)tracker.update(9.0, -0.5, 525'000.0);
+    check(tracker.update(10.0, std::numeric_limits<double>::quiet_NaN(), 525'000.0).orbit_num == 1);
+    check(tracker.update(11.0, 0.5, 525'000.0).orbit_num == 2);
 }
 
 void southbound_crossing_does_not_count_an_orbit() {
@@ -50,6 +58,7 @@ void orbit_zero_starts_at_one_and_a_snapshot_restores_everything() {
 int main() {
     geocentric_radius_matches_wgs84_at_equator_and_pole();
     period_falls_back_to_kepler_then_locks_onto_measured_crossings();
+    broken_latitude_at_the_crossing_does_not_lose_an_orbit();
     southbound_crossing_does_not_count_an_orbit();
     orbit_zero_starts_at_one_and_a_snapshot_restores_everything();
 }

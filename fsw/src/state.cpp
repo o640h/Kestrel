@@ -13,7 +13,7 @@ namespace kestrel {
 namespace {
 
 constexpr std::array<std::uint8_t, 6> STATE_MAGIC{'K', 'S', 'T', 'F', 'S', 'W'};
-constexpr std::uint16_t STATE_VERSION = 1;
+constexpr std::uint16_t STATE_VERSION = 2;
 constexpr std::size_t CRC_SIZE = 4;
 
 /// Standard IEEE 802.3 CRC32 (tableless bitwise form; ~115 KB hashes in about 1 ms).
@@ -307,11 +307,8 @@ void write_last_reply(Writer& w, const std::optional<StepOutput>& reply) noexcep
     if (!reply) {
         return;
     }
-    w.u64(reply->hk.tick);
     w.bytes(reply->hk.encode());
     w.bytes(reply->cmd.encode());
-    w.u64(reply->events.tick());
-    w.f64(reply->events.utc_s());
     w.u8(static_cast<std::uint8_t>(reply->events.len()));
     for (const Event& ev : reply->events.events()) {
         w.bytes(ev.encode());
@@ -323,14 +320,11 @@ std::optional<StepOutput> read_last_reply(Reader& r) noexcept {
         return std::nullopt;
     }
     StepOutput reply;
-    const std::uint64_t tick = r.u64();
     reply.hk = r.packet<Housekeeping>();
     reply.cmd = r.packet<ActuatorCmd>();
-    const std::uint64_t events_tick = r.u64();
-    const double events_utc_s = r.f64();
-    reply.events = TickEvents(events_tick, events_utc_s);
+    reply.events = TickEvents(reply.hk.tick, reply.hk.utc_s);
     const std::size_t count = r.u8();
-    if (count > MAX_EVENTS_PER_TICK || tick != reply.hk.tick) {
+    if (count > MAX_EVENTS_PER_TICK) {
         r.fail();
     }
     for (std::size_t i = 0; i < count && r.ok(); ++i) {
@@ -338,28 +332,6 @@ std::optional<StepOutput> read_last_reply(Reader& r) noexcept {
         reply.events.push_limit(ev.event_id, ev.severity, ev.limit, ev.value);
     }
     return reply;
-}
-
-void write_last_ack(Writer& w, const std::optional<CommandAck>& ack) noexcept {
-    w.boolean(ack.has_value());
-    if (ack) {
-        w.u32(ack->seq_id);
-        w.u16(ack->cmd_id);
-        w.bytes(ack->encode());
-    }
-}
-
-std::optional<CommandAck> read_last_ack(Reader& r) noexcept {
-    if (!r.boolean()) {
-        return std::nullopt;
-    }
-    const std::uint32_t seq_id = r.u32();
-    const std::uint16_t cmd_id = r.u16();
-    const auto ack = r.packet<CommandAck>();
-    if (seq_id != ack.seq_id || cmd_id != ack.cmd_id) {
-        r.fail();
-    }
-    return ack;
 }
 
 // POSIX calls rather than fopen or std::ofstream, which allocate their buffers on the heap.
@@ -415,7 +387,9 @@ std::optional<std::size_t> encode_state(const FlightSoftware& fsw,
     write_event_log(w, s.event_log);
     write_recorder(w, s.recorder);
     write_last_reply(w, s.last_reply);
-    write_last_ack(w, s.last_ack);
+    for (const CommandAck& ack : s.recent_acks) {
+        w.bytes(ack.encode());
+    }
     w.u32(crc32(w.written()));
     if (!w.ok()) {
         return std::nullopt;
@@ -446,7 +420,9 @@ std::optional<FlightSoftware> decode_state(std::span<const std::uint8_t> bytes) 
     s.event_log = read_event_log(r);
     s.recorder = read_recorder(r);
     s.last_reply = read_last_reply(r);
-    s.last_ack = read_last_ack(r);
+    for (CommandAck& ack : s.recent_acks) {
+        ack = r.packet<CommandAck>();
+    }
     if (!r.ok() || !r.at_end()) {
         return std::nullopt;
     }

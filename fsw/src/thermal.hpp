@@ -35,8 +35,9 @@ struct Heater {
 
     void set_mode(HeaterMode new_mode, std::uint32_t duration_ticks) noexcept;
 
-    /// Step once from the latest temperature: on below `on_c`, off from `off_c`, else unchanged.
-    /// Returns true if the heater switched, so the caller can log an event.
+    /// Step once from the latest temperature: on below `on_c`, off from `off_c` or if the reading
+    /// is broken, else unchanged. Returns true if the heater switched, so the caller can log an
+    /// event.
     bool update(double temp_c, double on_c, double off_c, bool red_limit_active) noexcept;
 };
 

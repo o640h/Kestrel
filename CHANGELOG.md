@@ -12,6 +12,16 @@
 - Flight software ported from Rust to C++20 (`fsw/`, CMake and Ninja), with the same modules, packets, save files and command-line options. Before the Rust version was removed, both ran side by side on three seeded streams of 12,000 ticks, with faults, resends, telecommands and restarts from each other's save files, and every byte they sent or saved matched.
 - `protocol/generate.py` writes C++ codecs in place of the Rust ones.
 - `just build-fsw` takes `debug`, `release` or `sanitize`; `just test-cpp` and `just check-cpp` replace `test-rs` and `check-rs`.
+- Save files are now version 2. An older one is not read: LIVE starts with a fresh warm-up instead.
+- `docs/Kestrel.md` describes the web console rather than the terminal one it replaced.
+
+### Fixed
+
+- A heater turns off when its temperature sensor dies, instead of staying as it was.
+- One corrupt tick number no longer makes `fsw` ignore every tick after it.
+- A late resend of any of the last eight commands is answered without running it again, not just the newest.
+- A broken latitude reading at the equator no longer loses an orbit from the count.
+- Frames and events recorded while the clock reading is broken carry a time counted on from the last good one, so they can still be downloaded.
 
 ## 27/12/26
 
