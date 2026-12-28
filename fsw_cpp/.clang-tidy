@@ -14,6 +14,7 @@ Checks: >
   performance-*,
   readability-*,
   -bugprone-easily-swappable-parameters,
+  -modernize-use-designated-initializers,
   -modernize-use-trailing-return-type,
   -readability-identifier-length,
   -readability-magic-numbers,
