@@ -1,5 +1,18 @@
 # Changelog
 
+## 28/12/26
+
+### Added
+
+- Address and undefined-behaviour sanitizer builds of `fsw`, used by every C++ and cross-process test, and a test that fails if the flight loop ever touches the heap.
+- `KESTREL_FSW_BIN`, which picks the `fsw` build that `world` starts.
+
+### Changed
+
+- Flight software ported from Rust to C++20 (`fsw/`, CMake and Ninja), with the same modules, packets, save files and command-line options. Before the Rust version was removed, both ran side by side on three seeded streams of 12,000 ticks, with faults, resends, telecommands and restarts from each other's save files, and every byte they sent or saved matched.
+- `protocol/generate.py` writes C++ codecs in place of the Rust ones.
+- `just build-fsw` takes `debug`, `release` or `sanitize`; `just test-cpp` and `just check-cpp` replace `test-rs` and `check-rs`.
+
 ## 27/12/26
 
 ### Added

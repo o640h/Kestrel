@@ -19,6 +19,7 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
 - [x] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
 - [x] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
+- [x] `fsw` ported from Rust to C++20 (no exceptions, zero heap after startup, ASan + UBSan in tests), checked byte for byte against the Rust version before it was removed
 
 ## Next up
 

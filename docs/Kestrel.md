@@ -7,9 +7,9 @@ It starts as a basic satellite and grows: power, thermal, comms, propulsion, a m
 ## Ground Rules
 
 - Learning project. Mostly handwritten code, with AI assistance. I write fsw myself and use AI to explain and review it.
-- fsw is Rust (edition 2024) from the start. world is Python; ground starts as a lightweight Python/Textual TUI (Phases 1–2) and moves to a thin TypeScript/React web console in Phase 3.
+- fsw is C++20 (it began in Rust and was ported during Phase 3). world is Python; ground starts as a lightweight Python/Textual TUI (Phases 1–2) and moves to a thin TypeScript/React web console in Phase 3.
 - Hand-code the physics. Libraries (`scipy`, `pymsis`, `skyfield`) appear **only in tests**, as reference answers my code must match.
-- One exception: fsw may use `nalgebra` for matrix maths, with fixed-size stack types so it never allocates on the heap. The estimators themselves are still hand-written.
+- fsw has no external dependencies: matrix maths is hand-written with fixed sizes, so it never allocates on the heap, and so are the estimators.
 - Every phase ends with a check against something known, **and something new on screen**.
 - Plan one phase at a time. The appendix is the vision, not a contract.
 - Keep options open: nothing in the core may assume a particular altitude, shape or thruster.
@@ -20,19 +20,19 @@ Linux is the primary environment, developed natively. WSL2 on the Windows deskto
 
 | Job                         | Tool                                                    |
 | --------------------------- | ------------------------------------------------------- |
-| Editor                      | Zed with rust-analyzer, Python and Ruff                 |
-| Compiler and build          | `rustc` and `cargo` (`rustup`, stable toolchain)        |
-| Rust hygiene                | `rustfmt`, `clippy` (warnings denied), `unsafe_code = "forbid"` |
-| Memory and UB bugs          | Compile-time borrow checker                             |
+| Editor                      | Zed with clangd, Python and Ruff                        |
+| Compiler and build          | GCC, CMake and Ninja                                    |
+| C++ hygiene                 | `clang-format`, `clang-tidy`, warnings as errors        |
+| Memory and UB bugs          | ASan + UBSan, and bounds checks in every build          |
 | Python                      | uv, Ruff, pytest                                        |
-| Rust tests                  | Built-in `cargo test`                                   |
+| C++ tests                   | CTest                                                   |
 | Commands                    | `just`                                                  |
 | Packet inspection (Phase 3) | ?                                                       |
 | Source and CI               | Git, GitHub Actions                                     |
 
 ```
 kestrel/
-  fsw/        Rust (Cargo crate)
+  fsw/        C++20 (CMake)
   world/      Python
   ground/     Python
   protocol/   packet definitions + generator
@@ -41,7 +41,7 @@ kestrel/
   pyproject.toml  justfile
 ```
 
-- `cargo` debug builds by default; `--release` for optimised headless runs.
+- Debug builds by default; `just build-fsw release` for an optimised one.
 - `just run`, `just test`, `just check`.
 - CI calls the same commands, so its failures can be reproduced locally.
 
@@ -64,13 +64,13 @@ A satellite that exists, live in the terminal. One Python process; fsw arrives i
 The housekeeping a real bus reports, with the first real flight software.
 
 - J2 and sun-synchronous behaviour at 525 km, first, because power and thermal depend on realistic eclipses.
-- Split fsw (Rust) into its own process, linked to world (Python) over UDP, with world as the master clock, in lockstep with fsw. Ground runs inside world's process, with the link always up, until Phase 3.
-- Packets defined in one file, which generates the Rust and Python code. Serialised field by field, never as raw memory structs.
+- Split fsw into its own process, linked to world (Python) over UDP, with world as the master clock, in lockstep with fsw. Ground runs inside world's process, with the link always up, until Phase 3.
+- Packets defined in one file, which generates the C++ and Python code. Serialised field by field, never as raw memory structs.
 - world: arrays (Sun angle), battery state of charge, loads, and thermal (one node first, then bus, battery, panels and propellant tank).
 - fsw: heater control, housekeeping telemetry with green/yellow/red limits, and an event log.
 - ground: displays the telemetry and the log.
 - Warm-up: start near settled temperatures and run 5 orbits headless before display, so battery and temperatures start mid-cycle.
-- [x] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between Rust and Python, and the same scenario gives identical runs.
+- [x] **Done when:** precession matches the analytic rate, the orbit keeps its 10:30 crossing over 30 days, energy balances over an orbit (in = out + change in stored), thermal steady states in full Sun and full eclipse match a hand calculation, limit crossings appear in the log, a LIVE start in eclipse shows a discharging battery and cold panels, packets round-trip between fsw and Python, and the same scenario gives identical runs.
 
 ### Phase 3: Talking to It
 
@@ -93,7 +93,7 @@ The orbit behaves like a real one.
 - Atmosphere: exponential bands first, then F10.7 and Ap inputs. Valid from ~150 to ~1,000 km, so a later VLEO branch needs no new model.
 - Drag from the plate geometry, and slow unpowered decay.
 - Synthetic space weather, `TRIGGER_STORM` from ground.
-- fsw onboard propagator in Rust.
+- fsw onboard propagator in C++.
 - New events: storm detected and passed, onboard propagator drifting from GNSS.
 - [ ] **Done when:** density follows `pymsis` from 200 to 600 km, unpowered decay matches a published lifetime estimate, and fsw's propagator matches world's back-to-back under the same force model.
 
@@ -444,7 +444,7 @@ ground  <-UDP->  world  <-UDP->  fsw
 - **world** holds the truth: orbit, atmosphere, Sun, tides, clouds and hardware physics. It also models the radio link, so ground packets only get through when a station can see Kestrel.
 - **fsw** sees only sensor readings (with noise, bias and failures) and sends only actuator commands. It has to *estimate* its state, and it can be wrong.
 - **ground** is a Textual terminal app: pass bar, live or stale telemetry, stored-data dumps, a command queue with responses, plots (altitude, battery, propellant), and a ground-track map.
-- **Languages:** world and ground are Python, fsw is Rust, over UDP sockets.
+- **Languages:** world and ground are Python, fsw is C++20, over UDP sockets.
 - **Runs:** a SCENARIO starts from a file (start time, initial orbit, solar activity, propellant load, random seed). LIVE starts from the insertion epoch and the last snapshot.
 - **Tides and clouds** are synthetic: per-site tides from two harmonics (M2 at 12.42 h, S2 at 12.00 h) for a realistic spring–neap cycle, and per-site weather as a persistent random process.
 

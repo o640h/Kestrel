@@ -20,7 +20,7 @@ add_compile_options(
     -ffp-contract=off # never fuse a*b+c, so every CPU rounds floats the same way
 )
 
-# Bounds-check std::array, std::span and std::optional in every build, as Rust does
+# Bounds-check std::array, std::span and std::optional in every build: stop, never corrupt
 add_compile_definitions(_GLIBCXX_ASSERTIONS)
 
 if(FSW_SANITIZE)
@@ -32,7 +32,15 @@ if(FSW_SANITIZE)
 endif()
 
 # Everything except main(), shared by the flight binary and the tests
-add_library(fsw STATIC src/bus.cpp src/events.cpp src/limits.cpp src/orbit.cpp src/recorder.cpp src/state.cpp src/thermal.cpp)
+add_library(fsw STATIC
+    src/bus.cpp
+    src/events.cpp
+    src/limits.cpp
+    src/orbit.cpp
+    src/recorder.cpp
+    src/state.cpp
+    src/thermal.cpp
+)
 target_include_directories(fsw PUBLIC src)
 
 add_executable(kestrel-fsw src/main.cpp)
@@ -41,7 +49,17 @@ target_link_libraries(kestrel-fsw PRIVATE fsw)
 enable_testing()
 
 # One small program per test file: ctest runs each and expects exit code 0
-foreach(name IN ITEMS test_bus test_events test_limits test_no_heap test_orbit test_packets test_recorder test_state test_thermal)
+foreach(name IN ITEMS
+    test_bus
+    test_events
+    test_limits
+    test_no_heap
+    test_orbit
+    test_packets
+    test_recorder
+    test_state
+    test_thermal
+)
     add_executable(${name} tests/${name}.cpp)
     target_link_libraries(${name} PRIVATE fsw)
     add_test(NAME ${name} COMMAND ${name})

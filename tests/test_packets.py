@@ -14,7 +14,7 @@ from protocol.generated.packets import (
 
 
 def test_actuator_cmd_matches_golden_ccsds_wire_bytes() -> None:
-    """Matches the exact same hard-coded CCSDS byte vector checked in Rust."""
+    """Matches the exact same hard-coded CCSDS byte vector checked in C++."""
     cmd = ActuatorCmd(tick=0x0102030405060708, battery_heater_on=1, tank_heater_on=0)
     expected = bytes(
         [

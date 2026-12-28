@@ -94,7 +94,7 @@ _RED_LIMITS = (
     p.LIMIT_BAT_SOC_RED | p.LIMIT_BAT_TEMP_RED | p.LIMIT_BUS_TEMP_RED | p.LIMIT_TANK_TEMP_RED
 )
 
-# Mirrors fsw/src/limits.rs, which owns the thresholds (tests/test_server.py checks they agree).
+# Mirrors fsw/src/limits.cpp, which owns the thresholds (tests/test_server.py checks they agree).
 # Rows: key, housekeeping field, yellow bit, red bit, (red low, yellow low, yellow high, red high)
 _LIMITS: tuple[tuple[str, str, int, int, tuple[float | None, ...]], ...] = (
     (

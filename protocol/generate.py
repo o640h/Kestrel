@@ -1,4 +1,4 @@
-"""Code generator: reads protocol/packets.toml and emits Python + Rust + C++ CCSDS codecs."""
+"""Code generator: reads protocol/packets.toml and emits Python + C++ CCSDS codecs."""
 
 import argparse
 import sys
@@ -8,16 +8,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = ROOT / "protocol" / "packets.toml"
 PY_OUT = ROOT / "protocol" / "generated" / "packets.py"
-RS_OUT = ROOT / "fsw" / "src" / "packets.rs"
-CPP_OUT = ROOT / "fsw_cpp" / "src" / "packets.hpp"
+CPP_OUT = ROOT / "fsw" / "src" / "packets.hpp"
 
-# (size_bytes, struct_fmt, python_type, rust_type, cpp_type)
-TYPES: dict[str, tuple[int, str, str, str, str]] = {
-    "u8": (1, "B", "int", "u8", "std::uint8_t"),
-    "u16": (2, "H", "int", "u16", "std::uint16_t"),
-    "u32": (4, "I", "int", "u32", "std::uint32_t"),
-    "u64": (8, "Q", "int", "u64", "std::uint64_t"),
-    "f64": (8, "d", "float", "f64", "double"),
+# (size_bytes, struct_fmt, python_type, cpp_type)
+TYPES: dict[str, tuple[int, str, str, str]] = {
+    "u8": (1, "B", "int", "std::uint8_t"),
+    "u16": (2, "H", "int", "std::uint16_t"),
+    "u32": (4, "I", "int", "std::uint32_t"),
+    "u64": (8, "Q", "int", "std::uint64_t"),
+    "f64": (8, "d", "float", "double"),
 }
 
 # CCSDS 133.0-B-2 Space Packet Primary Header (6 bytes = 3 x u16 big-endian)
@@ -170,133 +169,6 @@ def generate_python(version: int, constants: dict[str, list], packets: dict[str,
     return "\n".join(lines)
 
 
-def generate_rust(version: int, constants: dict[str, list], packets: dict[str, dict]) -> str:
-    lines: list[str] = [
-        "// AUTO-GENERATED from protocol/packets.toml — do not edit by hand.",
-        "",
-        f"pub const CCSDS_VERSION: u16 = {version};",
-        f"pub const HEADER_SIZE: usize = {HEADER_SIZE};",
-        f"pub const SEQ_FLAGS_STANDALONE: u16 = {SEQ_FLAGS_STANDALONE};",
-        "",
-    ]
-
-    if constants:
-        for cname, (ctype, cval) in constants.items():
-            rs_type = TYPES[ctype][3]
-            lines.append(f"pub const {cname}: {rs_type} = {cval};")
-        lines.append("")
-
-    lines.extend(
-        [
-            "fn write_bytes<const N: usize>(buf: &mut [u8], off: &mut usize, bytes: [u8; N]) {",
-            "    buf[*off..*off + N].copy_from_slice(&bytes);",
-            "    *off += N;",
-            "}",
-            "",
-            "fn read_bytes<const N: usize>(buf: &[u8], off: &mut usize) -> [u8; N] {",
-            "    let mut out = [0u8; N];",
-            "    out.copy_from_slice(&buf[*off..*off + N]);",
-            "    *off += N;",
-            "    out",
-            "}",
-            "",
-            "/// Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header.",
-            "#[must_use]",
-            "pub fn decode_seq(data: &[u8]) -> Option<u16> {",
-            "    if data.len() < HEADER_SIZE {",
-            "        return None;",
-            "    }",
-            "    let word1 = u16::from_be_bytes([data[2], data[3]]);",
-            "    Some(word1 & 0x3FFF)",
-            "}",
-            "",
-        ]
-    )
-
-    for name, spec in packets.items():
-        apid = int(spec["id"])
-        type_bit = _packet_type_bit(spec)
-        doc = spec.get("doc", "")
-        fields: list[list[str]] = spec["fields"]
-        payload_size = _payload_size(fields)
-
-        if doc:
-            lines.append(f"/// {doc}")
-        lines.append("#[derive(Debug, Clone, Copy, PartialEq)]")
-        lines.append(f"pub struct {name} {{")
-        for fname, ftype in fields:
-            lines.append(f"    pub {fname}: {TYPES[ftype][3]},")
-        lines.append("}")
-        lines.append("")
-        lines.append(f"impl {name} {{")
-        lines.append(f"    pub const APID: u16 = {apid};")
-        lines.append(f"    pub const PACKET_TYPE: u16 = {type_bit};")
-        lines.append(f"    pub const PAYLOAD_SIZE: u16 = {payload_size};")
-        lines.append(
-            "    pub const ENCODED_SIZE: usize = HEADER_SIZE + Self::PAYLOAD_SIZE as usize;"
-        )
-        lines.append("")
-        lines.append("    #[must_use]")
-        lines.append("    pub fn encode(&self) -> [u8; Self::ENCODED_SIZE] {")
-        lines.append("        self.encode_with_seq(0)")
-        lines.append("    }")
-        lines.append("")
-        lines.append("    #[must_use]")
-        lines.append("    pub fn encode_with_seq(&self, seq: u16) -> [u8; Self::ENCODED_SIZE] {")
-        lines.append("        let mut buf = [0u8; Self::ENCODED_SIZE];")
-        lines.append("        let mut off = 0;")
-        lines.append("        let word0 =")
-        lines.append(
-            "            ((CCSDS_VERSION & 0x7) << 13) | (Self::PACKET_TYPE << 12) | (Self::APID & 0x7FF);"
-        )
-        lines.append("        let word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF);")
-        lines.append("        let word2 = Self::PAYLOAD_SIZE - 1;")
-        lines.append("        write_bytes(&mut buf, &mut off, word0.to_be_bytes());")
-        lines.append("        write_bytes(&mut buf, &mut off, word1.to_be_bytes());")
-        lines.append("        write_bytes(&mut buf, &mut off, word2.to_be_bytes());")
-        for fname, ftype in fields:
-            lines.append(f"        write_bytes(&mut buf, &mut off, self.{fname}.to_be_bytes());")
-        lines.append("        buf")
-        lines.append("    }")
-        lines.append("")
-        lines.append("    #[must_use]")
-        lines.append("    pub fn decode(data: &[u8]) -> Option<Self> {")
-        lines.append("        if data.len() != Self::ENCODED_SIZE {")
-        lines.append("            return None;")
-        lines.append("        }")
-        lines.append("        let mut off = 0;")
-        lines.append("        let word0 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));")
-        lines.append("        let word1 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));")
-        lines.append("        let word2 = u16::from_be_bytes(read_bytes::<2>(data, &mut off));")
-        lines.append("        let ver = (word0 >> 13) & 0x7;")
-        lines.append("        let ptype = (word0 >> 12) & 0x1;")
-        lines.append("        let sec_hdr = (word0 >> 11) & 0x1;")
-        lines.append("        let apid = word0 & 0x7FF;")
-        lines.append("        let seq_flags = (word1 >> 14) & 0x3;")
-        lines.append("        if ver != CCSDS_VERSION")
-        lines.append("            || ptype != Self::PACKET_TYPE")
-        lines.append("            || sec_hdr != 0")
-        lines.append("            || apid != Self::APID")
-        lines.append("            || seq_flags != SEQ_FLAGS_STANDALONE")
-        lines.append("            || word2 != Self::PAYLOAD_SIZE - 1")
-        lines.append("        {")
-        lines.append("            return None;")
-        lines.append("        }")
-        lines.append("        Some(Self {")
-        for fname, ftype in fields:
-            rsize = TYPES[ftype][0]
-            rtype = TYPES[ftype][3]
-            lines.append(
-                f"            {fname}: {rtype}::from_be_bytes(read_bytes::<{rsize}>(data, &mut off)),"
-            )
-        lines.append("        })")
-        lines.append("    }")
-        lines.append("}")
-        lines.append("")
-
-    return "\n".join(lines)
-
-
 # Shared C++ codec helpers, emitted once above the packets
 _CPP_HELPERS = """\
 /// Write the low `size` bytes of `value`, most significant first, and move `off` past them.
@@ -389,7 +261,7 @@ def generate_cpp(version: int, constants: dict[str, list], packets: dict[str, di
 
     if constants:
         for cname, (ctype, cval) in constants.items():
-            lines.append(f"inline constexpr {TYPES[ctype][4]} {cname} = {cval};")
+            lines.append(f"inline constexpr {TYPES[ctype][3]} {cname} = {cval};")
         lines.append("")
 
     lines.append(_CPP_HELPERS)
@@ -408,7 +280,7 @@ def generate_cpp(version: int, constants: dict[str, list], packets: dict[str, di
         lines.append("    using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;")
         lines.append("")
         for fname, ftype in fields:
-            lines.append(f"    {TYPES[ftype][4]} {fname} = {'0.0' if ftype == 'f64' else '0'};")
+            lines.append(f"    {TYPES[ftype][3]} {fname} = {'0.0' if ftype == 'f64' else '0'};")
         lines.append("")
         lines.append(f"    bool operator==(const {name}&) const = default;")
         lines.append("")
@@ -445,7 +317,7 @@ def generate_cpp(version: int, constants: dict[str, list], packets: dict[str, di
         lines.append("        std::size_t off = HEADER_SIZE;")
         lines.append(f"        {name} pkt;")
         for fname, ftype in fields:
-            size, cpp_type = TYPES[ftype][0], TYPES[ftype][4]
+            size, cpp_type = TYPES[ftype][0], TYPES[ftype][3]
             if ftype == "f64":
                 value = "read_f64(data, off)"
             elif ftype == "u64":
@@ -484,9 +356,7 @@ def _validate_schema(constants: dict[str, list], packets: dict[str, dict]) -> No
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Generate Python, Rust and C++ CCSDS packet codecs"
-    )
+    parser = argparse.ArgumentParser(description="Generate Python and C++ CCSDS packet codecs")
     parser.add_argument(
         "--check",
         action="store_true",
@@ -504,7 +374,6 @@ def main() -> None:
 
     outputs = {
         PY_OUT: generate_python(version, constants, packets),
-        RS_OUT: generate_rust(version, constants, packets),
         CPP_OUT: generate_cpp(version, constants, packets),
     }
 

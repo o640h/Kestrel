@@ -301,16 +301,17 @@ def test_format_event(event_id: int, limit: int, value: float, text: str) -> Non
 
 
 def test_limit_table_matches_flight_software() -> None:
-    source = Path("fsw/src/limits.rs").read_text()
-    rust = {k: float(v) for k, v in re.findall(r"const (\w+): f64 = (-?[\d.]+);", source)}
+    source = Path("fsw/src/limits.cpp").read_text()
+    # charge_limit(LIMIT_*, low, clear_low) and temp_limit(LIMIT_*, low, high)
+    table = re.findall(r"_limit\(LIMIT_(\w+), (-?[\d.]+), (-?[\d.]+)\)", source)
+    onboard = {name: (float(low), float(second)) for name, low, second in table}
+    assert len(onboard) == 8
     rows = {r["key"]: r for r in limit_rows(None)}
-    assert rows["battery_soc"]["yellow_low"] == rust["BAT_SOC_YELLOW"]
-    assert rows["battery_soc"]["red_low"] == rust["BAT_SOC_RED"]
-    for key, prefix in (("battery", "BAT"), ("bus", "BUS"), ("tank", "TANK")):
-        for level in ("yellow", "red"):
-            for side in ("low", "high"):
-                name = f"{prefix}_TEMP_{level}_{side}_C".upper()
-                assert rows[key][f"{level}_{side}"] == rust[name], name
+    for level in ("yellow", "red"):
+        assert rows["battery_soc"][f"{level}_low"] == onboard[f"BAT_SOC_{level.upper()}"][0]
+        for key, prefix in (("battery", "BAT"), ("bus", "BUS"), ("tank", "TANK")):
+            name = f"{prefix}_TEMP_{level.upper()}"
+            assert (rows[key][f"{level}_low"], rows[key][f"{level}_high"]) == onboard[name], name
 
 
 def test_limit_state_comes_from_onboard_flags() -> None:
@@ -445,7 +446,7 @@ def test_websocket_pushes_snapshots_and_answers_commands(
 
 @pytest.mark.integration
 def test_bridge_against_real_world_and_fsw() -> None:
-    """Commands reach the Rust flight software and their acks come back to the console."""
+    """Commands reach the flight software and their acks come back to the console."""
     with GroundLink(Path("missions/sso.toml"), mode="scenario", warp=10, radio_gated=False) as link:
         bridge = ConsoleBridge(link, MISSION)
 

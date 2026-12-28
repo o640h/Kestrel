@@ -293,7 +293,7 @@ def start_live_session(
     state_dir: Path | None = None,
     away_s: float = 0.0,
 ) -> tuple[Simulation, FswLink]:
-    """Start a LIVE Simulation + Rust fsw pair warmed up headless to target_utc.
+    """Start a LIVE Simulation + fsw pair warmed up headless to target_utc.
 
     Starts 'warmup_orbits' orbits before target_utc and steps in lockstep with fsw
     so battery, temperatures, heaters, period and recent events are already mid-cycle.

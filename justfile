@@ -1,32 +1,24 @@
-# Run all tests (Rust + C++ + Python + cross-process integration)
-test: build-fsw test-rs (test-cpp "debug") (test-cpp "sanitize")
-    uv run pytest
+# Run all tests (C++ + Python, with fsw under ASan + UBSan)
+test: (test-cpp "debug") (test-cpp "sanitize")
+    KESTREL_FSW_BIN=fsw/build/sanitize/kestrel-fsw uv run pytest
 
-# Run Python unit tests only (no Rust binary needed)
+# Run Python unit tests only (no fsw binary needed)
 test-py:
     uv run pytest -m "not integration"
 
-# Run cross-process Python <-> Rust integration tests
-test-integration: build-fsw (build-cpp "sanitize")
-    uv run pytest -m integration
-
-# Run Rust flight software tests
-test-rs:
-    cargo test --manifest-path fsw/Cargo.toml
-
-# Build Rust flight software (debug by default; pass `--release` for release)
-build-fsw *flags:
-    cargo build --manifest-path fsw/Cargo.toml {{flags}}
+# Run cross-process Python <-> C++ integration tests, with fsw under ASan + UBSan
+test-integration: (build-fsw "sanitize")
+    KESTREL_FSW_BIN=fsw/build/sanitize/kestrel-fsw uv run pytest -m integration
 
 # Build C++ flight software (`debug`, `release` or `sanitize` for ASan + UBSan)
-build-cpp preset="debug":
-    cd fsw_cpp && cmake --preset {{preset}} && cmake --build --preset {{preset}}
+build-fsw preset="debug":
+    cd fsw && cmake --preset {{preset}} && cmake --build --preset {{preset}}
 
 # Run C++ flight software tests
-test-cpp preset="debug": (build-cpp preset)
-    cd fsw_cpp && ctest --preset {{preset}}
+test-cpp preset="debug": (build-fsw preset)
+    cd fsw && ctest --preset {{preset}}
 
-# Regenerate Python, Rust & C++ packet codecs from protocol/packets.toml
+# Regenerate Python & C++ packet codecs from protocol/packets.toml
 gen-protocol:
     uv run python protocol/generate.py
 
@@ -39,7 +31,7 @@ web-deps:
 build-web: web-deps
     cd ground/web && npm run --silent build
 
-# Launch the web console with world + Rust fsw in LIVE mode (http://localhost:8765)
+# Launch the web console with world + fsw in LIVE mode (http://localhost:8765)
 run *flags: build-fsw build-web
     uv run python -m ground.server --mode live {{flags}}
 
@@ -51,8 +43,8 @@ run-scenario warp="100" *flags: build-fsw build-web
 dev-web: web-deps
     cd ground/web && npm run dev
 
-# Lint & format check (Python + Rust + C++ + Web)
-check: check-py check-rs check-cpp check-web
+# Lint & format check (Python + C++ + Web)
+check: check-py check-cpp check-web
 
 # Type-check & build the web console
 check-web: web-deps
@@ -66,18 +58,12 @@ check-py:
     uv run ruff format --check .
     uv run pyright
 
-# Lint & format check (Rust)
-check-rs:
-    cargo fmt --manifest-path fsw/Cargo.toml --check
-    cargo clippy --manifest-path fsw/Cargo.toml --all-targets
-
 # Lint & format check (C++)
-check-cpp: build-cpp
-    cd fsw_cpp && clang-format --dry-run --Werror src/*.[ch]pp tests/*.[ch]pp
-    cd fsw_cpp && ls src/*.cpp tests/*.cpp | xargs -P 0 -n 1 clang-tidy --quiet -p build/debug
+check-cpp: build-fsw
+    cd fsw && clang-format --dry-run --Werror src/*.[ch]pp tests/*.[ch]pp
+    cd fsw && ls src/*.cpp tests/*.cpp | xargs -P 0 -n 1 clang-tidy --quiet -p build/debug
 
-# Auto-format all Python, Rust and C++ files
+# Auto-format all Python and C++ files
 format:
     uv run ruff format .
-    cargo fmt --manifest-path fsw/Cargo.toml
-    cd fsw_cpp && clang-format -i src/*.[ch]pp tests/*.[ch]pp
+    cd fsw && clang-format -i src/*.[ch]pp tests/*.[ch]pp

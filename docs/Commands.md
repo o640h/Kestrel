@@ -4,25 +4,26 @@
 
 ```bash
 uv sync --locked   # verify uv.lock matches pyproject.toml
-just check         # protocol check + ruff + pyright + rustfmt + clippy + web type-check and build
-just test          # run Python (pytest) and Rust (cargo test) suites
+just check         # protocol check + ruff + pyright + clang-format + clang-tidy + web type-check and build
+just test          # run C++ (CTest) and Python (pytest) suites, with fsw under ASan + UBSan
 ```
 
 ## Individual suites & builds
 
 ```bash
 just test-py       # Python tests only
-just test-rs       # Rust tests only
-just build-fsw     # build fsw (debug; or: just build-fsw --release)
+just test-cpp      # C++ tests only (debug; or: just test-cpp sanitize | release)
+just check-cpp     # clang-format and clang-tidy only
+just build-fsw     # build fsw (debug; or: just build-fsw sanitize | release)
 just check-web     # type-check and build the web console only
 just build-web     # build the web console into ground/web/dist
-just gen-protocol  # regenerate Python & Rust codecs from protocol/packets.toml
+just gen-protocol  # regenerate Python & C++ codecs from protocol/packets.toml
 ```
 
 ## Formatting & dependencies
 
 ```bash
-just format        # auto-format Python and Rust files
+just format        # auto-format Python and C++ files
 uv sync            # install / update .venv from pyproject.toml
 uv add <pkg>       # add a runtime dependency
 uv add --dev <pkg> # add a dev/test dependency
@@ -31,7 +32,7 @@ uv add --dev <pkg> # add a dev/test dependency
 ## Running Kestrel
 
 ```bash
-just run                 # web console + world + Rust fsw in LIVE mode (real UTC)
+just run                 # web console + world + fsw in LIVE mode (real UTC)
 just run-scenario        # the same in SCENARIO mode at 100x warp
 just run-scenario 1000   # the same at 1000x warp
 ```
@@ -45,6 +46,13 @@ just run --no-radio-gate             # ignore station contact and stream continu
 just run --no-save                   # neither load nor save the LIVE state in .kestrel/
 just run-scenario 100 --port 8800    # serve the console on another port
 just run --world-port 9002           # attach to a world.run already on UDP port 9002
+```
+
+World starts the debug build of `fsw`. To use another one, set `KESTREL_FSW_BIN`:
+
+```bash
+just build-fsw release
+KESTREL_FSW_BIN=fsw/build/release/kestrel-fsw just run-scenario 1000
 ```
 
 To run the world by itself:

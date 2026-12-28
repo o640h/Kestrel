@@ -70,8 +70,8 @@ class _DropFirstRecvSocket:
 
 
 @pytest.mark.integration
-def test_python_and_rust_lockstep_round_trip() -> None:
-    """Real Rust fsw binary exchanges 10 ticks + a resent tick with Python over UDP."""
+def test_python_and_fsw_lockstep_round_trip() -> None:
+    """Real fsw binary exchanges 10 ticks + a resent tick with Python over UDP."""
     with FswLink(epoch_s=1_000.0) as link:
         for tick in range(1, 11):
             sun_visible = 0 if tick % 2 == 0 else 1
@@ -199,8 +199,8 @@ def test_fsw_exits_cleanly_after_idle_timeout() -> None:
 
 
 @pytest.mark.integration
-def test_simulation_steps_lockstep_with_rust_fsw() -> None:
-    """Simulation sends real orbital sensors to Rust fsw and receives live Housekeeping."""
+def test_simulation_steps_lockstep_with_fsw() -> None:
+    """Simulation sends real orbital sensors to fsw and receives live Housekeeping."""
     cfg = MissionConfig.from_file(Path("missions/sso.toml"))
     with FswLink(epoch_s=cfg.insertion_epoch.timestamp()) as link:
         sim = Simulation(cfg, mode="scenario", fsw=link)
@@ -321,7 +321,7 @@ def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> N
 
 @pytest.mark.integration
 def test_three_process_world_fsw_ground_ccsds_stream() -> None:
-    """Separate world, Rust fsw, and ground processes stream CCSDS telemetry over UDP."""
+    """Separate world, fsw, and ground processes stream CCSDS telemetry over UDP."""
     with GroundLink(
         Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False, save_state=False
     ) as ground:

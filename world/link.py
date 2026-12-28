@@ -1,4 +1,4 @@
-"""Lockstep UDP client & subprocess manager for Rust flight software."""
+"""Lockstep UDP client & subprocess manager for the C++ flight software."""
 
 import os
 import socket
@@ -19,7 +19,7 @@ from protocol.generated.packets import (
 )
 
 # KESTREL_FSW_BIN picks another build, such as the ASan + UBSan one
-DEFAULT_FSW_BIN = Path(os.environ.get("KESTREL_FSW_BIN", "fsw/target/debug/kestrel-fsw"))
+DEFAULT_FSW_BIN = Path(os.environ.get("KESTREL_FSW_BIN", "fsw/build/debug/kestrel-fsw"))
 
 
 class FswLink:
