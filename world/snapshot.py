@@ -1,7 +1,7 @@
 """Atomic LIVE exit snapshots and headless catch-up on restart.
 
 World owns `live_state.json` (mission settings, orbital state, power, thermal, contact) and
-Rust `fsw` owns `fsw_state_<tick>.bin` (orbit tracker, heaters/overrides, limits, event log,
+`fsw` owns `fsw_state_<tick>.bin` (orbit tracker, heaters/overrides, limits, event log,
 recorder). Both are saved at the exact same tick via temp-file + fsync + atomic replace, and
 older `fsw_state_*.bin` files are deleted only after `live_state.json` is committed so a crash
 between the two writes always leaves the previous good pair intact.

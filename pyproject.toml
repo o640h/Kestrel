@@ -18,7 +18,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: cross-process Python <-> Rust tests"]
+markers = ["integration: cross-process Python <-> C++ tests"]
 
 [tool.ruff]
 line-length = 100

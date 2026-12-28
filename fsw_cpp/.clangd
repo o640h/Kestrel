@@ -1,3 +1,0 @@
-# Lets editors (clangd) use the same flags as the build. Run `just build-cpp` once to create them.
-CompileFlags:
-  CompilationDatabase: build/debug

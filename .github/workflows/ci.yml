@@ -30,31 +30,36 @@ jobs:
       - name: run tests
         run: just test-py
 
-  rust:
-    name: Rust
+  cpp:
+    name: C++
     runs-on: ubuntu-latest
     steps:
       - name: checkout
         uses: actions/checkout@v7
 
-      - name: install rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
 
-      - name: cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: fsw -> target
+      - name: install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: install clang tools
+        run: uv tool install clang-format==23.1.8 && uv tool install clang-tidy==23.1.7
 
       - name: install just
         uses: extractions/setup-just@v4
 
-      - name: format & clippy check
-        run: just check-rs
+      - name: format & clang-tidy check
+        run: just check-cpp
 
       - name: run tests
-        run: just test-rs
+        run: just test-cpp debug
+
+      - name: run tests (ASan + UBSan)
+        run: just test-cpp sanitize
+
+      - name: run tests (release)
+        run: just test-cpp release
 
   integration:
     name: Integration
@@ -68,13 +73,8 @@ jobs:
         with:
           enable-cache: true
 
-      - name: install rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: fsw -> target
+      - name: install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
 
       - name: install just
         uses: extractions/setup-just@v4

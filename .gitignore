@@ -13,11 +13,8 @@ dist/
 ground/web/node_modules/
 ground/web/dist/
 
-# Rust / Cargo
-target/
-
 # C++ / CMake
-fsw_cpp/build/
+fsw/build/
 
 # Caches
 .cache/

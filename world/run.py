@@ -1,4 +1,4 @@
-"""Standalone world process: runs Simulation + Rust fsw and streams CCSDS packets to ground."""
+"""Standalone world process: runs Simulation + fsw and streams CCSDS packets to ground."""
 
 import argparse
 import math
@@ -95,7 +95,7 @@ def run_world(
     radio_gated: bool = True,
     state_dir: Path | None = DEFAULT_STATE_DIR,
 ) -> None:
-    """Run world + Rust fsw and serve CCSDS telemetry over loopback UDP to ground.
+    """Run world + fsw and serve CCSDS telemetry over loopback UDP to ground.
 
     When radio_gated is True, live telemetry and telecommands only cross between fsw
     and ground while Kestrel is in S-band contact with a ground station.
