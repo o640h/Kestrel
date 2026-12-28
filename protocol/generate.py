@@ -37,136 +37,109 @@ def _packet_type_bit(spec: dict) -> int:
     raise ValueError(f"unknown packet type '{ptype}' (expected 'tm' or 'tc')")
 
 
+# Shared Python codec helpers, emitted once above the packets
+_PY_HELPERS = '''\
+def _check_header(cls: type[Packet], word0: int, word1: int, word2: int) -> None:
+    """Raise ValueError unless these three header words belong to a `cls` packet."""
+    ver, ptype, sec_hdr, apid = word0 >> 13, (word0 >> 12) & 1, (word0 >> 11) & 1, word0 & 0x7FF
+    if ver != CCSDS_VERSION:
+        raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
+    if ptype != cls.PACKET_TYPE or sec_hdr != 0:
+        raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
+    if apid != cls.APID:
+        raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
+    if word1 >> 14 != SEQ_FLAGS_STANDALONE:
+        raise ValueError(f"unsupported sequence flags: {word1 >> 14}")
+    if word2 != cls.PAYLOAD_SIZE - 1:
+        raise ValueError(f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}")
+
+
+def _header_words(data: bytes) -> tuple[int, int, int]:
+    if len(data) < HEADER_SIZE:
+        raise ValueError(f"packet shorter than {HEADER_SIZE}-byte header")
+    return HEADER_STRUCT.unpack_from(data)
+
+
+def decode_seq(data: bytes) -> int:
+    """Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header."""
+    return _header_words(data)[1] & 0x3FFF
+
+
+def decode_any(data: bytes) -> Packet:
+    """Decode any known Kestrel CCSDS packet by inspecting its 6-byte header."""
+    apid = _header_words(data)[0] & 0x7FF
+    cls = _BY_APID.get(apid)
+    if cls is None:
+        raise ValueError(f"unknown APID: {apid}")
+    return cls.decode(data)
+'''
+
+
+def _python_packet(name: str, spec: dict) -> str:
+    fields: list[list[str]] = spec["fields"]
+    fmt = "".join(TYPES[ftype][1] for _, ftype in fields)
+    members = "\n".join(f"    {fname}: {TYPES[ftype][2]}" for fname, ftype in fields)
+    values = "\n".join(f"            self.{fname}," for fname, _ in fields)
+    return f'''\
+@dataclass(frozen=True, slots=True)
+class {name}:
+    """{spec["doc"]}"""
+
+{members}
+
+    APID: ClassVar[int] = {spec["id"]}
+    PACKET_TYPE: ClassVar[int] = {_packet_type_bit(spec)}
+    PAYLOAD_SIZE: ClassVar[int] = {_payload_size(fields)}
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHH{fmt}")
+
+    def encode(self, seq: int = 0) -> bytes:
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
+{values}
+        )
+
+    @classmethod
+    def decode(cls, data: bytes) -> {name}:
+        if len(data) != cls.ENCODED_SIZE:
+            raise ValueError(f"expected {{cls.ENCODED_SIZE}} bytes, got {{len(data)}}")
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
+'''
+
+
 def generate_python(version: int, constants: dict[str, list], packets: dict[str, dict]) -> str:
-    lines: list[str] = [
-        '"""AUTO-GENERATED from protocol/packets.toml — do not edit by hand."""',
-        "",
-        "import struct",
-        "from dataclasses import dataclass",
-        "from typing import ClassVar",
-        "",
-        f"CCSDS_VERSION: int = {version}",
-        f"HEADER_SIZE: int = {HEADER_SIZE}",
-        'HEADER_STRUCT = struct.Struct(">HHH")',
-        f"SEQ_FLAGS_STANDALONE: int = {SEQ_FLAGS_STANDALONE}",
-        "",
-    ]
+    values = "\n".join(f"{name}: {TYPES[t][2]} = {value}" for name, (t, value) in constants.items())
+    classes = "\n\n".join(_python_packet(name, spec) for name, spec in packets.items())
+    by_apid = "\n".join(f"    {name}.APID: {name}," for name in packets)
+    return f'''\
+"""AUTO-GENERATED from protocol/packets.toml — do not edit by hand."""
 
-    if constants:
-        for cname, (ctype, cval) in constants.items():
-            py_type = TYPES[ctype][2]
-            lines.append(f"{cname}: {py_type} = {cval}")
-        lines.append("")
+import struct
+from dataclasses import dataclass
+from typing import ClassVar
 
-    for name, spec in packets.items():
-        apid = int(spec["id"])
-        type_bit = _packet_type_bit(spec)
-        doc = spec.get("doc", "")
-        fields: list[list[str]] = spec["fields"]
-        fmt = ">" + "".join(TYPES[ftype][1] for _, ftype in fields)
-        payload_size = _payload_size(fields)
-        field_args = ", ".join(f"self.{fname}" for fname, _ in fields)
+CCSDS_VERSION: int = {version}
+HEADER_SIZE: int = {HEADER_SIZE}
+HEADER_STRUCT = struct.Struct(">HHH")
+SEQ_FLAGS_STANDALONE: int = {SEQ_FLAGS_STANDALONE}
 
-        lines.append("")
-        lines.append("@dataclass(frozen=True, slots=True)")
-        lines.append(f"class {name}:")
-        if doc:
-            lines.append(f'    """{doc}"""')
-            lines.append("")
-        for fname, ftype in fields:
-            lines.append(f"    {fname}: {TYPES[ftype][2]}")
-        lines.append("")
-        lines.append(f"    APID: ClassVar[int] = {apid}")
-        lines.append(f"    PACKET_ID: ClassVar[int] = {apid}")
-        lines.append(f"    PACKET_TYPE: ClassVar[int] = {type_bit}")
-        lines.append(f"    PAYLOAD_SIZE: ClassVar[int] = {payload_size}")
-        lines.append(f"    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + {payload_size}")
-        lines.append(f'    _STRUCT: ClassVar[struct.Struct] = struct.Struct("{fmt}")')
-        lines.append("")
-        lines.append("    def encode(self, seq: int = 0) -> bytes:")
-        lines.append(
-            "        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)"
-        )
-        lines.append("        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)")
-        lines.append("        word2 = self.PAYLOAD_SIZE - 1")
-        lines.append("        header = HEADER_STRUCT.pack(word0, word1, word2)")
-        single_pack = f"        return header + self._STRUCT.pack({field_args})"
-        if len(single_pack) <= 100:
-            lines.append(single_pack)
-        else:
-            lines.append("        return header + self._STRUCT.pack(")
-            for fname, _ in fields:
-                lines.append(f"            self.{fname},")
-            lines.append("        )")
-        lines.append("")
-        lines.append("    @classmethod")
-        lines.append(f"    def decode(cls, data: bytes) -> {name}:")
-        lines.append("        if len(data) != cls.ENCODED_SIZE:")
-        lines.append(
-            '            raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")'
-        )
-        lines.append("        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)")
-        lines.append("        ver = (word0 >> 13) & 0x7")
-        lines.append("        ptype = (word0 >> 12) & 0x1")
-        lines.append("        sec_hdr = (word0 >> 11) & 0x1")
-        lines.append("        apid = word0 & 0x7FF")
-        lines.append("        seq_flags = (word1 >> 14) & 0x3")
-        lines.append("        if ver != CCSDS_VERSION:")
-        lines.append(
-            '            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")'
-        )
-        lines.append("        if ptype != cls.PACKET_TYPE or sec_hdr != 0:")
-        lines.append(
-            '            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")'
-        )
-        lines.append("        if apid != cls.APID:")
-        lines.append(
-            '            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")'
-        )
-        lines.append("        if seq_flags != SEQ_FLAGS_STANDALONE:")
-        lines.append('            raise ValueError(f"unsupported sequence flags: {seq_flags}")')
-        lines.append("        if word2 != cls.PAYLOAD_SIZE - 1:")
-        lines.append("            raise ValueError(")
-        lines.append(
-            '                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"'
-        )
-        lines.append("            )")
-        lines.append("        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))")
-        lines.append("")
+{values}
 
-    union_names = " | ".join(packets.keys())
-    lines.append("")
-    lines.append(f"type Packet = {union_names}")
-    lines.append("")
-    lines.append("_BY_APID: dict[int, type[Packet]] = {")
-    for name in packets:
-        lines.append(f"    {name}.APID: {name},")
-    lines.append("}")
-    lines.append("")
-    lines.append("")
-    lines.append("def decode_seq(data: bytes) -> int:")
-    lines.append(
-        '    """Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header."""'
-    )
-    lines.append("    if len(data) < HEADER_SIZE:")
-    lines.append('        raise ValueError(f"packet shorter than {HEADER_SIZE}-byte header")')
-    lines.append("    _, word1, _ = HEADER_STRUCT.unpack_from(data, 0)")
-    lines.append("    return word1 & 0x3FFF")
-    lines.append("")
-    lines.append("")
-    lines.append("def decode_any(data: bytes) -> Packet:")
-    lines.append('    """Decode any known Kestrel CCSDS packet by inspecting its 6-byte header."""')
-    lines.append("    if len(data) < HEADER_SIZE:")
-    lines.append('        raise ValueError(f"packet shorter than {HEADER_SIZE}-byte header")')
-    lines.append("    word0, _, _ = HEADER_STRUCT.unpack_from(data, 0)")
-    lines.append("    apid = word0 & 0x7FF")
-    lines.append("    cls = _BY_APID.get(apid)")
-    lines.append("    if cls is None:")
-    lines.append('        raise ValueError(f"unknown APID: {apid}")')
-    lines.append("    return cls.decode(data)")
-    lines.append("")
 
-    return "\n".join(lines)
+{classes}
+
+type Packet = {" | ".join(packets)}
+
+_BY_APID: dict[int, type[Packet]] = {{
+{by_apid}
+}}
+
+
+{_PY_HELPERS}'''
 
 
 # Shared C++ codec helpers, emitted once above the packets
@@ -226,113 +199,100 @@ inline void write_header(std::span<std::uint8_t> buf, std::size_t& off, std::uin
     return got_word0 == word0 && (got_word1 >> 14U) == SEQ_FLAGS_STANDALONE &&
            got_word2 == payload_size - std::uint64_t{1};
 }
+"""
 
-/// Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header.
-[[nodiscard]] inline std::optional<std::uint16_t>
-decode_seq(std::span<const std::uint8_t> data) noexcept {
-    if (data.size() < HEADER_SIZE) {
-        return std::nullopt;
-    }
-    std::size_t off = 2;
-    return static_cast<std::uint16_t>(read_be(data, off, 2) & 0x3FFFU);
-}
+
+def _cpp_read(ftype: str) -> str:
+    if ftype == "f64":
+        return "read_f64(data, off)"
+    read = f"read_be(data, off, {TYPES[ftype][0]})"
+    return read if ftype == "u64" else f"static_cast<{TYPES[ftype][3]}>({read})"
+
+
+def _cpp_packet(name: str, spec: dict) -> str:
+    fields: list[list[str]] = spec["fields"]
+    members = "\n".join(
+        f"    {TYPES[ftype][3]} {fname} = {'0.0' if ftype == 'f64' else '0'};"
+        for fname, ftype in fields
+    )
+    writes = "\n".join(
+        f"        write_f64(buf, off, {fname});"
+        if ftype == "f64"
+        else f"        write_be(buf, off, {fname}, {TYPES[ftype][0]});"
+        for fname, ftype in fields
+    )
+    reads = "\n".join(f"        pkt.{fname} = {_cpp_read(ftype)};" for fname, ftype in fields)
+    decode = f"    [[nodiscard]] static std::optional<{name}>"
+    signature = "decode(std::span<const std::uint8_t> data) noexcept {"
+    # Break the line where clang-format would
+    decode += f" {signature}" if len(f"{decode} {signature}") <= 100 else f"\n    {signature}"
+    return f"""\
+/// {spec["doc"]}
+struct {name} {{
+    static constexpr std::uint16_t APID = {spec["id"]};
+    static constexpr std::uint16_t PACKET_TYPE = {_packet_type_bit(spec)};
+    static constexpr std::uint16_t PAYLOAD_SIZE = {_payload_size(fields)};
+    static constexpr std::size_t ENCODED_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
+    using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;
+
+{members}
+
+    bool operator==(const {name}&) const = default;
+
+    [[nodiscard]] Bytes encode() const noexcept {{
+        return encode_with_seq(0);
+    }}
+
+    [[nodiscard]] Bytes encode_with_seq(std::uint16_t seq) const noexcept {{
+        Bytes buf{{}};
+        std::size_t off = 0;
+        write_header(buf, off, header_word0(PACKET_TYPE, APID), seq, PAYLOAD_SIZE);
+{writes}
+        return buf;
+    }}
+
+{decode}
+        if (!header_matches(data, header_word0(PACKET_TYPE, APID), PAYLOAD_SIZE)) {{
+            return std::nullopt;
+        }}
+        std::size_t off = HEADER_SIZE;
+        {name} pkt;
+{reads}
+        return pkt;
+    }}
+}};
 """
 
 
 def generate_cpp(version: int, constants: dict[str, list], packets: dict[str, dict]) -> str:
-    lines: list[str] = [
-        "// AUTO-GENERATED from protocol/packets.toml — do not edit by hand.",
-        "#pragma once",
-        "",
-        "#include <array>",
-        "#include <bit>",
-        "#include <cstddef>",
-        "#include <cstdint>",
-        "#include <optional>",
-        "#include <span>",
-        "",
-        "namespace kestrel {",
-        "",
-        f"inline constexpr std::uint16_t CCSDS_VERSION = {version};",
-        f"inline constexpr std::size_t HEADER_SIZE = {HEADER_SIZE};",
-        f"inline constexpr std::uint16_t SEQ_FLAGS_STANDALONE = {SEQ_FLAGS_STANDALONE};",
-        "",
-    ]
+    values = "\n".join(
+        f"inline constexpr {TYPES[t][3]} {name} = {value};"
+        for name, (t, value) in constants.items()
+    )
+    structs = "\n".join(_cpp_packet(name, spec) for name, spec in packets.items())
+    return f"""\
+// AUTO-GENERATED from protocol/packets.toml — do not edit by hand.
+#pragma once
 
-    if constants:
-        for cname, (ctype, cval) in constants.items():
-            lines.append(f"inline constexpr {TYPES[ctype][3]} {cname} = {cval};")
-        lines.append("")
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
 
-    lines.append(_CPP_HELPERS)
+namespace kestrel {{
 
-    for name, spec in packets.items():
-        doc = spec.get("doc", "")
-        fields: list[list[str]] = spec["fields"]
+inline constexpr std::uint16_t CCSDS_VERSION = {version};
+inline constexpr std::size_t HEADER_SIZE = {HEADER_SIZE};
+inline constexpr std::uint16_t SEQ_FLAGS_STANDALONE = {SEQ_FLAGS_STANDALONE};
 
-        if doc:
-            lines.append(f"/// {doc}")
-        lines.append(f"struct {name} {{")
-        lines.append(f"    static constexpr std::uint16_t APID = {int(spec['id'])};")
-        lines.append(f"    static constexpr std::uint16_t PACKET_TYPE = {_packet_type_bit(spec)};")
-        lines.append(f"    static constexpr std::uint16_t PAYLOAD_SIZE = {_payload_size(fields)};")
-        lines.append("    static constexpr std::size_t ENCODED_SIZE = HEADER_SIZE + PAYLOAD_SIZE;")
-        lines.append("    using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;")
-        lines.append("")
-        for fname, ftype in fields:
-            lines.append(f"    {TYPES[ftype][3]} {fname} = {'0.0' if ftype == 'f64' else '0'};")
-        lines.append("")
-        lines.append(f"    bool operator==(const {name}&) const = default;")
-        lines.append("")
-        lines.append("    [[nodiscard]] Bytes encode() const noexcept {")
-        lines.append("        return encode_with_seq(0);")
-        lines.append("    }")
-        lines.append("")
-        lines.append("    [[nodiscard]] Bytes encode_with_seq(std::uint16_t seq) const noexcept {")
-        lines.append("        Bytes buf{};")
-        lines.append("        std::size_t off = 0;")
-        lines.append(
-            "        write_header(buf, off, header_word0(PACKET_TYPE, APID), seq, PAYLOAD_SIZE);"
-        )
-        for fname, ftype in fields:
-            if ftype == "f64":
-                lines.append(f"        write_f64(buf, off, {fname});")
-            else:
-                lines.append(f"        write_be(buf, off, {fname}, {TYPES[ftype][0]});")
-        lines.append("        return buf;")
-        lines.append("    }")
-        lines.append("")
-        returns = f"    [[nodiscard]] static std::optional<{name}>"
-        signature = "decode(std::span<const std::uint8_t> data) noexcept {"
-        if len(f"{returns} {signature}") <= 100:
-            lines.append(f"{returns} {signature}")
-        else:
-            lines.append(returns)
-            lines.append(f"    {signature}")
-        lines.append(
-            "        if (!header_matches(data, header_word0(PACKET_TYPE, APID), PAYLOAD_SIZE)) {"
-        )
-        lines.append("            return std::nullopt;")
-        lines.append("        }")
-        lines.append("        std::size_t off = HEADER_SIZE;")
-        lines.append(f"        {name} pkt;")
-        for fname, ftype in fields:
-            size, cpp_type = TYPES[ftype][0], TYPES[ftype][3]
-            if ftype == "f64":
-                value = "read_f64(data, off)"
-            elif ftype == "u64":
-                value = "read_be(data, off, 8)"
-            else:
-                value = f"static_cast<{cpp_type}>(read_be(data, off, {size}))"
-            lines.append(f"        pkt.{fname} = {value};")
-        lines.append("        return pkt;")
-        lines.append("    }")
-        lines.append("};")
-        lines.append("")
+{values}
 
-    lines.append("} // namespace kestrel")
-    lines.append("")
-    return "\n".join(lines)
+{_CPP_HELPERS}
+{structs}
+}} // namespace kestrel
+"""
 
 
 def _validate_schema(constants: dict[str, list], packets: dict[str, dict]) -> None:

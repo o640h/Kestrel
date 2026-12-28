@@ -73,7 +73,7 @@ def test_live_december_solstice_has_eclipses() -> None:
     saw_eclipse = False
     for _ in range(int(sim.period_s) // 60):
         sim.step(60)
-        if sim.telemetry().in_eclipse:
+        if not sim.sense(0).sun_visible:
             saw_eclipse = True
         else:
             saw_sun = True

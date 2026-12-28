@@ -16,26 +16,7 @@ from protocol.generated.packets import (
 def test_actuator_cmd_matches_golden_ccsds_wire_bytes() -> None:
     """Matches the exact same hard-coded CCSDS byte vector checked in C++."""
     cmd = ActuatorCmd(tick=0x0102030405060708, battery_heater_on=1, tank_heater_on=0)
-    expected = bytes(
-        [
-            0x00,
-            0x02,
-            0xC0,
-            0x2A,
-            0x00,
-            0x09,
-            0x01,
-            0x02,
-            0x03,
-            0x04,
-            0x05,
-            0x06,
-            0x07,
-            0x08,
-            0x01,
-            0x00,
-        ]
-    )
+    expected = bytes.fromhex("0002 c02a 0009 0102030405060708 01 00")
 
     assert cmd.encode(seq=42) == expected
     assert decode_seq(expected) == 42

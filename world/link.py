@@ -36,9 +36,7 @@ class FswLink:
         state_dir: Path | None = None,
         away_s: float = 0.0,
     ) -> None:
-        self._timeout_s = timeout_s
         self._max_retries = max_retries
-        self.state_path = state_path
         self.state_dir = state_dir
 
         cmd = [
@@ -79,14 +77,19 @@ class FswLink:
         self.restored_tick: int | None = (
             int(parts[3]) if len(parts) >= 4 and parts[2] == "RESTORED" else None
         )
-        self._addr = ("127.0.0.1", self.port)
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self._sock.connect(self._addr)  # accept packets only from our fsw peer
+        self._sock.connect(("127.0.0.1", self.port))  # accept packets only from our fsw peer
         self._sock.settimeout(timeout_s)
         self._sensor_seq = 0
         self._cmd_seq = 0
         self.last_hk_seq: int | None = None
         self.last_events: list[Event] = []
+
+    def _check_running(self) -> None:
+        """Raise RuntimeError with fsw's own error output if it has exited."""
+        if self._proc.poll() is not None:
+            err = self._proc.stderr.read() if self._proc.stderr else ""
+            raise RuntimeError(f"fsw exited unexpectedly (code {self._proc.returncode}): {err}")
 
     def step(self, sensor: SensorTick) -> tuple[Housekeeping, ActuatorCmd]:
         """Send SensorTick & wait for matching Housekeeping, Events, + ActuatorCmd."""
@@ -120,11 +123,7 @@ class FswLink:
                         self.last_events = events
                         return (hk, pkt)
             except TimeoutError, ConnectionRefusedError:
-                if self._proc.poll() is not None:
-                    err = self._proc.stderr.read() if self._proc.stderr else ""
-                    raise RuntimeError(
-                        f"fsw exited unexpectedly (code {self._proc.returncode}): {err}"
-                    ) from None
+                self._check_running()
                 continue  # lost UDP packet: resend SensorTick (fsw handles retries)
 
         raise TimeoutError(
@@ -158,11 +157,7 @@ class FswLink:
                                 break  # incomplete UDP dump page: retry cleanly
                         return (pkt, dumped_hk, dumped_ev)
             except TimeoutError, ConnectionRefusedError:
-                if self._proc.poll() is not None:
-                    err = self._proc.stderr.read() if self._proc.stderr else ""
-                    raise RuntimeError(
-                        f"fsw exited unexpectedly (code {self._proc.returncode}): {err}"
-                    ) from None
+                self._check_running()
                 continue
 
         raise TimeoutError(

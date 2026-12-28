@@ -295,7 +295,7 @@ def test_live_warmup_in_eclipse_shows_discharging_battery_and_cold_panels() -> N
     eclipse_s = 0
     for _ in range(int(probe.period_s)):
         probe.step(1)
-        if probe.telemetry().in_eclipse:
+        if not probe.sense(0).sun_visible:
             eclipse_s += 1
             if eclipse_s >= 900:
                 break

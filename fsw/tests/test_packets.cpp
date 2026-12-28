@@ -37,7 +37,6 @@ void actuator_cmd_matches_golden_ccsds_wire_bytes() {
                                                 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x01, 0x00};
 
     check(cmd.encode_with_seq(42) == expected);
-    check(decode_seq(expected) == 42);
     check(ActuatorCmd::decode(expected) == cmd);
 }
 
@@ -103,7 +102,6 @@ void decode_rejects_truncated_wrong_version_and_wrong_apid() {
     check(!ActuatorCmd::decode(bad_len));
 
     check(!SensorTick::decode(bytes));
-    check(!decode_seq(view.first(3)));
 }
 
 void nan_payload_and_negative_zero_survive_bit_for_bit() {

@@ -109,16 +109,6 @@ inline void write_header(std::span<std::uint8_t> buf, std::size_t& off, std::uin
            got_word2 == payload_size - std::uint64_t{1};
 }
 
-/// Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header.
-[[nodiscard]] inline std::optional<std::uint16_t>
-decode_seq(std::span<const std::uint8_t> data) noexcept {
-    if (data.size() < HEADER_SIZE) {
-        return std::nullopt;
-    }
-    std::size_t off = 2;
-    return static_cast<std::uint16_t>(read_be(data, off, 2) & 0x3FFFU);
-}
-
 /// world -> fsw: hardware sensor readings for one 1-second tick
 struct SensorTick {
     static constexpr std::uint16_t APID = 1;

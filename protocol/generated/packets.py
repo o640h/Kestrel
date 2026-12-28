@@ -76,18 +76,16 @@ class SensorTick:
     tank_temp_c: float
 
     APID: ClassVar[int] = 1
-    PACKET_ID: ClassVar[int] = 1
     PACKET_TYPE: ClassVar[int] = 1
     PAYLOAD_SIZE: ClassVar[int] = 161
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 161
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddBdddddddd")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdddddddddddBdddddddd")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
             self.tick,
             self.utc_s,
             self.x_m,
@@ -115,25 +113,9 @@ class SensorTick:
     def decode(cls, data: bytes) -> SensorTick:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,42 +127,28 @@ class ActuatorCmd:
     tank_heater_on: int
 
     APID: ClassVar[int] = 2
-    PACKET_ID: ClassVar[int] = 2
     PACKET_TYPE: ClassVar[int] = 0
     PAYLOAD_SIZE: ClassVar[int] = 10
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 10
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QBB")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQBB")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(self.tick, self.battery_heater_on, self.tank_heater_on)
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
+            self.tick,
+            self.battery_heater_on,
+            self.tank_heater_on,
+        )
 
     @classmethod
     def decode(cls, data: bytes) -> ActuatorCmd:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,18 +188,16 @@ class Housekeeping:
     recorder_frames: int
 
     APID: ClassVar[int] = 3
-    PACKET_ID: ClassVar[int] = 3
     PACKET_TYPE: ClassVar[int] = 0
     PAYLOAD_SIZE: ClassVar[int] = 192
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 192
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdddddddddddddIBddddddddBBBBIBH")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdddddddddddddIBddddddddBBBBIBH")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
             self.tick,
             self.utc_s,
             self.met_s,
@@ -269,25 +235,9 @@ class Housekeeping:
     def decode(cls, data: bytes) -> Housekeeping:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,18 +252,16 @@ class Event:
     value: float
 
     APID: ClassVar[int] = 4
-    PACKET_ID: ClassVar[int] = 4
     PACKET_TYPE: ClassVar[int] = 0
     PAYLOAD_SIZE: ClassVar[int] = 31
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 31
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">QdHBId")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdHBId")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
             self.tick,
             self.utc_s,
             self.event_id,
@@ -326,25 +274,9 @@ class Event:
     def decode(cls, data: bytes) -> Event:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -357,42 +289,29 @@ class Command:
     arg_f64: float
 
     APID: ClassVar[int] = 5
-    PACKET_ID: ClassVar[int] = 5
     PACKET_TYPE: ClassVar[int] = 1
     PAYLOAD_SIZE: ClassVar[int] = 22
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 22
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">IHQd")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHIHQd")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(self.seq_id, self.cmd_id, self.arg_u64, self.arg_f64)
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
+            self.seq_id,
+            self.cmd_id,
+            self.arg_u64,
+            self.arg_f64,
+        )
 
     @classmethod
     def decode(cls, data: bytes) -> Command:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,42 +324,29 @@ class CommandAck:
     value: float
 
     APID: ClassVar[int] = 6
-    PACKET_ID: ClassVar[int] = 6
     PACKET_TYPE: ClassVar[int] = 0
     PAYLOAD_SIZE: ClassVar[int] = 15
-    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + 15
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">IHBd")
+    ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHIHBd")
 
     def encode(self, seq: int = 0) -> bytes:
-        word0 = ((CCSDS_VERSION & 0x7) << 13) | (self.PACKET_TYPE << 12) | (self.APID & 0x7FF)
-        word1 = (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF)
-        word2 = self.PAYLOAD_SIZE - 1
-        header = HEADER_STRUCT.pack(word0, word1, word2)
-        return header + self._STRUCT.pack(self.seq_id, self.cmd_id, self.status, self.value)
+        return self._STRUCT.pack(
+            (CCSDS_VERSION << 13) | (self.PACKET_TYPE << 12) | self.APID,
+            (SEQ_FLAGS_STANDALONE << 14) | (seq & 0x3FFF),
+            self.PAYLOAD_SIZE - 1,
+            self.seq_id,
+            self.cmd_id,
+            self.status,
+            self.value,
+        )
 
     @classmethod
     def decode(cls, data: bytes) -> CommandAck:
         if len(data) != cls.ENCODED_SIZE:
             raise ValueError(f"expected {cls.ENCODED_SIZE} bytes, got {len(data)}")
-        word0, word1, word2 = HEADER_STRUCT.unpack_from(data, 0)
-        ver = (word0 >> 13) & 0x7
-        ptype = (word0 >> 12) & 0x1
-        sec_hdr = (word0 >> 11) & 0x1
-        apid = word0 & 0x7FF
-        seq_flags = (word1 >> 14) & 0x3
-        if ver != CCSDS_VERSION:
-            raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
-        if ptype != cls.PACKET_TYPE or sec_hdr != 0:
-            raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
-        if apid != cls.APID:
-            raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
-        if seq_flags != SEQ_FLAGS_STANDALONE:
-            raise ValueError(f"unsupported sequence flags: {seq_flags}")
-        if word2 != cls.PAYLOAD_SIZE - 1:
-            raise ValueError(
-                f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}"
-            )
-        return cls(*cls._STRUCT.unpack_from(data, HEADER_SIZE))
+        word0, word1, word2, *values = cls._STRUCT.unpack(data)
+        _check_header(cls, word0, word1, word2)
+        return cls(*values)
 
 
 type Packet = SensorTick | ActuatorCmd | Housekeeping | Event | Command | CommandAck
@@ -455,20 +361,35 @@ _BY_APID: dict[int, type[Packet]] = {
 }
 
 
-def decode_seq(data: bytes) -> int:
-    """Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header."""
+def _check_header(cls: type[Packet], word0: int, word1: int, word2: int) -> None:
+    """Raise ValueError unless these three header words belong to a `cls` packet."""
+    ver, ptype, sec_hdr, apid = word0 >> 13, (word0 >> 12) & 1, (word0 >> 11) & 1, word0 & 0x7FF
+    if ver != CCSDS_VERSION:
+        raise ValueError(f"CCSDS version mismatch: got {ver}, expected {CCSDS_VERSION}")
+    if ptype != cls.PACKET_TYPE or sec_hdr != 0:
+        raise ValueError(f"CCSDS header flags mismatch: type={ptype}, sec={sec_hdr}")
+    if apid != cls.APID:
+        raise ValueError(f"APID mismatch: got {apid}, expected {cls.APID}")
+    if word1 >> 14 != SEQ_FLAGS_STANDALONE:
+        raise ValueError(f"unsupported sequence flags: {word1 >> 14}")
+    if word2 != cls.PAYLOAD_SIZE - 1:
+        raise ValueError(f"payload length mismatch: got {word2 + 1}, expected {cls.PAYLOAD_SIZE}")
+
+
+def _header_words(data: bytes) -> tuple[int, int, int]:
     if len(data) < HEADER_SIZE:
         raise ValueError(f"packet shorter than {HEADER_SIZE}-byte header")
-    _, word1, _ = HEADER_STRUCT.unpack_from(data, 0)
-    return word1 & 0x3FFF
+    return HEADER_STRUCT.unpack_from(data)
+
+
+def decode_seq(data: bytes) -> int:
+    """Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header."""
+    return _header_words(data)[1] & 0x3FFF
 
 
 def decode_any(data: bytes) -> Packet:
     """Decode any known Kestrel CCSDS packet by inspecting its 6-byte header."""
-    if len(data) < HEADER_SIZE:
-        raise ValueError(f"packet shorter than {HEADER_SIZE}-byte header")
-    word0, _, _ = HEADER_STRUCT.unpack_from(data, 0)
-    apid = word0 & 0x7FF
+    apid = _header_words(data)[0] & 0x7FF
     cls = _BY_APID.get(apid)
     if cls is None:
         raise ValueError(f"unknown APID: {apid}")

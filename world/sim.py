@@ -4,14 +4,13 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Literal
 
 from protocol.generated.packets import ActuatorCmd, Event, Housekeeping, SensorTick
 from world.constants import R_EARTH
 from world.frames import eci_to_geodetic
 from world.link import FswLink
 from world.orbit import (
-    State,
     gravity_accel,
     j2_arg_lat_rate,
     j2_circular_orbit_state,
@@ -63,19 +62,6 @@ class MissionConfig:
             ltan_hours=float(orbit["ltan_hours"]),
             stations=stations,
         )
-
-
-class Telemetry(NamedTuple):
-    """Snapshot of observable state for display or logging."""
-
-    utc: datetime
-    met_s: float
-    state: State
-    lat_deg: float
-    lon_deg: float
-    alt_m: float
-    period_s: float
-    in_eclipse: bool
 
 
 def raan_for_ltan(dt: datetime, ltan_hours: float) -> float:
@@ -269,21 +255,6 @@ class Simulation:
                 if self.contact is not None:
                     self.last_contact_hk = hk
                 self.events.extend(self._fsw.last_events)
-
-    def telemetry(self) -> Telemetry:
-        """Compute current telemetry snapshot (lat/lon/alt, eclipse, MET)."""
-        lat, lon, alt = eci_to_geodetic(self.state, self.utc)
-        sun_dir = sun_direction_eci(self.utc)
-        return Telemetry(
-            utc=self.utc,
-            met_s=(self.utc - self.config.insertion_epoch).total_seconds(),
-            state=self.state,
-            lat_deg=lat,
-            lon_deg=lon,
-            alt_m=alt,
-            period_s=self.period_s,
-            in_eclipse=is_in_eclipse(self.state, sun_dir),
-        )
 
 
 def start_live_session(

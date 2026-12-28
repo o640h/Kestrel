@@ -516,6 +516,16 @@ class ConsoleBridge:
         self.console.append(entry)
         return entry
 
+    def _unreachable(self, text: str) -> bool:
+        """Whether nothing can be sent now, logging the command with the reason if so."""
+        if self.error is not None:
+            self._log(text, "error", "World Stopped")
+        elif self.link.contact_station is None:
+            self._log(text, "no_contact", "No Contact")
+        else:
+            return False
+        return True
+
     def _command(self, cmd: str, arg: object, args: object = None) -> None:
         if cmd not in COMMANDS:
             self._log(cmd, "error", "Unknown Command")
@@ -537,11 +547,7 @@ class ConsoleBridge:
             if raw_args or arg is not None:
                 self._log(cmd, "error", "Invalid Argument")
                 return
-            if self.error is not None:
-                self._log(cmd, "error", "World Stopped")
-                return
-            if self.link.contact_station is None:
-                self._log(cmd, "no_contact", "No Contact")
+            if self._unreachable(cmd):
                 return
             if self.link.dumping:
                 self._log(cmd, "error", "Already Running")
@@ -571,11 +577,7 @@ class ConsoleBridge:
                 return
             value = float(arg)
         text = cmd if value is None else f"{cmd} {value:.15g}"
-        if self.error is not None:
-            self._log(text, "error", "World Stopped")
-            return
-        if self.link.contact_station is None:
-            self._log(text, "no_contact", "No Contact")
+        if self._unreachable(text):
             return
 
         if cmd == "DUMP_STORED":
@@ -614,11 +616,7 @@ class ConsoleBridge:
             if not (1.0 <= duration_s <= _MAX_HEATER_OVERRIDE_S):
                 self._log(text, "error", "Invalid Duration")
                 return
-        if self.error is not None:
-            self._log(text, "error", "World Stopped")
-            return
-        if self.link.contact_station is None:
-            self._log(text, "no_contact", "No Contact")
+        if self._unreachable(text):
             return
         arg_u64 = (target << 8) | mode
         seq_id = self.link.send_command(p.CMD_SET_HEATER, arg_u64=arg_u64, arg_f64=duration_s)
