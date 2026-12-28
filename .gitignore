@@ -16,6 +16,9 @@ ground/web/dist/
 # Rust / Cargo
 target/
 
+# C++ / CMake
+fsw_cpp/build/
+
 # Caches
 .cache/
 

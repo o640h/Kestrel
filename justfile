@@ -1,5 +1,5 @@
-# Run all tests (Rust + Python + cross-process integration)
-test: build-fsw test-rs
+# Run all tests (Rust + C++ + Python + cross-process integration)
+test: build-fsw test-rs (test-cpp "debug") (test-cpp "sanitize")
     uv run pytest
 
 # Run Python unit tests only (no Rust binary needed)
@@ -17,6 +17,14 @@ test-rs:
 # Build Rust flight software (debug by default; pass `--release` for release)
 build-fsw *flags:
     cargo build --manifest-path fsw/Cargo.toml {{flags}}
+
+# Build C++ flight software (`debug`, `release` or `sanitize` for ASan + UBSan)
+build-cpp preset="debug":
+    cd fsw_cpp && cmake --preset {{preset}} && cmake --build --preset {{preset}}
+
+# Run C++ flight software tests
+test-cpp preset="debug": (build-cpp preset)
+    cd fsw_cpp && ctest --preset {{preset}}
 
 # Regenerate Python & Rust packet codecs from protocol/packets.toml
 gen-protocol:
@@ -43,8 +51,8 @@ run-scenario warp="100" *flags: build-fsw build-web
 dev-web: web-deps
     cd ground/web && npm run dev
 
-# Lint & format check (Python + Rust + Web)
-check: check-py check-rs check-web
+# Lint & format check (Python + Rust + C++ + Web)
+check: check-py check-rs check-cpp check-web
 
 # Type-check & build the web console
 check-web: web-deps
@@ -63,7 +71,13 @@ check-rs:
     cargo fmt --manifest-path fsw/Cargo.toml --check
     cargo clippy --manifest-path fsw/Cargo.toml --all-targets
 
-# Auto-format all Python and Rust files
+# Lint & format check (C++)
+check-cpp: build-cpp
+    cd fsw_cpp && clang-format --dry-run --Werror src/*.cpp tests/*.cpp tests/*.hpp
+    cd fsw_cpp && clang-tidy --quiet -p build/debug src/*.cpp tests/*.cpp
+
+# Auto-format all Python, Rust and C++ files
 format:
     uv run ruff format .
     cargo fmt --manifest-path fsw/Cargo.toml
+    cd fsw_cpp && clang-format -i src/*.cpp tests/*.cpp tests/*.hpp
