@@ -89,7 +89,7 @@ function Orbit({ s }: Props) {
   const abs = (v: number | null | undefined) => (v == null ? null : Math.abs(v));
   const light = o && (o.in_eclipse ? "Eclipse" : "Sunlit");
   return (
-    <Panel title="Orbit" units={4} className={freshness(s)} note={light}>
+    <Panel title="Orbit" className={freshness(s)} note={light}>
       <Row label="Altitude" value={num(o?.alt_m, 2, 1e-3)} unit="km" />
       <Row label="Speed" value={num(o?.speed_m_s, 4, 1e-3)} unit="km/s" />
       <Row

@@ -8,7 +8,7 @@
   --value: #ededed;
   --unit: #858585;
   --unknown: #6e6e6e;
-  --accent: #a9b8be; /* the one tint: every line, mark and link comes from it, text stays grey */
+  --accent: #9bc0ce; /* the one tint: every line, mark and link comes from it, text stays grey */
   --axis: #7c7c7c;
   --track: #2f2f2f;
   --eclipse: #5a5a5a;
@@ -28,7 +28,7 @@
   --globe-lights: var(--accent);
   --globe-grid: color-mix(in srgb, var(--accent) 66%, var(--panel));
   --globe-orbit: color-mix(in srgb, var(--accent) 72%, var(--panel));
-  --globe-contact: var(--label); /* a station in contact, and its link to the craft */
+  --globe-contact: var(--accent); /* a station in contact, and its link to the craft */
 
   --left: 352px;
   --right: 512px;
@@ -314,12 +314,21 @@ button:disabled {
 }
 .readout {
   display: flex;
+  align-items: center;
   gap: 10px;
   color: var(--value);
   transition: color 0.6s;
 }
+.readout.contact,
 .contact .note {
-  color: var(--value);
+  color: var(--accent);
+}
+.contact-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: -3px;
 }
 .readout.stopped {
   color: var(--unknown);
@@ -590,10 +599,10 @@ h2 {
 }
 /* The track sits closer to its own row than to the next */
 .range-row {
-  padding-bottom: 9px;
+  padding-bottom: 4px;
 }
 .range-row .track {
-  margin-top: -5px;
+  margin-top: 0;
 }
 .heaters {
   display: flex;
@@ -672,7 +681,7 @@ h2 {
     padding-bottom: 1px;
   }
   .range-row .track {
-    margin-top: -2px;
+    margin-top: 0;
   }
 }
 

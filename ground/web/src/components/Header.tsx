@@ -53,10 +53,11 @@ function Station({ snapshot }: { snapshot: Snapshot | null }) {
     <span
       className={name ? "readout arrive contact" : "readout arrive"}
       key={`${name ?? pass?.station} ${!!name}`}
-      title={name ? "Time to loss of signal" : "Time to next pass"}
+      title={name ? "In contact — time to loss of signal" : "Time to next pass"}
     >
+      {name && <i className="contact-dot" aria-hidden="true" />}
       <span className="note">{name ?? pass?.station}</span>
-      {until != null && <span>T−{countdown(until - now)}</span>}
+      {until != null && <span>{name ? countdown(until - now) : `T−${countdown(until - now)}`}</span>}
     </span>
   );
 }
