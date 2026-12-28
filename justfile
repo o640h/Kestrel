@@ -74,7 +74,7 @@ check-rs:
 # Lint & format check (C++)
 check-cpp: build-cpp
     cd fsw_cpp && clang-format --dry-run --Werror src/*.[ch]pp tests/*.[ch]pp
-    cd fsw_cpp && clang-tidy --quiet -p build/debug src/*.cpp tests/*.cpp
+    cd fsw_cpp && ls src/*.cpp tests/*.cpp | xargs -P 0 -n 1 clang-tidy --quiet -p build/debug
 
 # Auto-format all Python, Rust and C++ files
 format:
