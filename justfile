@@ -26,7 +26,7 @@ build-cpp preset="debug":
 test-cpp preset="debug": (build-cpp preset)
     cd fsw_cpp && ctest --preset {{preset}}
 
-# Regenerate Python & Rust packet codecs from protocol/packets.toml
+# Regenerate Python, Rust & C++ packet codecs from protocol/packets.toml
 gen-protocol:
     uv run python protocol/generate.py
 
@@ -73,11 +73,11 @@ check-rs:
 
 # Lint & format check (C++)
 check-cpp: build-cpp
-    cd fsw_cpp && clang-format --dry-run --Werror src/*.cpp tests/*.cpp tests/*.hpp
+    cd fsw_cpp && clang-format --dry-run --Werror src/*.[ch]pp tests/*.[ch]pp
     cd fsw_cpp && clang-tidy --quiet -p build/debug src/*.cpp tests/*.cpp
 
 # Auto-format all Python, Rust and C++ files
 format:
     uv run ruff format .
     cargo fmt --manifest-path fsw/Cargo.toml
-    cd fsw_cpp && clang-format -i src/*.cpp tests/*.cpp tests/*.hpp
+    cd fsw_cpp && clang-format -i src/*.[ch]pp tests/*.[ch]pp

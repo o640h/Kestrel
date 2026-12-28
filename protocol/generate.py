@@ -1,4 +1,4 @@
-"""Code generator: reads protocol/packets.toml and emits Python + Rust CCSDS codecs."""
+"""Code generator: reads protocol/packets.toml and emits Python + Rust + C++ CCSDS codecs."""
 
 import argparse
 import sys
@@ -9,14 +9,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_PATH = ROOT / "protocol" / "packets.toml"
 PY_OUT = ROOT / "protocol" / "generated" / "packets.py"
 RS_OUT = ROOT / "fsw" / "src" / "packets.rs"
+CPP_OUT = ROOT / "fsw_cpp" / "src" / "packets.hpp"
 
-# (size_bytes, struct_fmt, python_type, rust_type)
-TYPES: dict[str, tuple[int, str, str, str]] = {
-    "u8": (1, "B", "int", "u8"),
-    "u16": (2, "H", "int", "u16"),
-    "u32": (4, "I", "int", "u32"),
-    "u64": (8, "Q", "int", "u64"),
-    "f64": (8, "d", "float", "f64"),
+# (size_bytes, struct_fmt, python_type, rust_type, cpp_type)
+TYPES: dict[str, tuple[int, str, str, str, str]] = {
+    "u8": (1, "B", "int", "u8", "std::uint8_t"),
+    "u16": (2, "H", "int", "u16", "std::uint16_t"),
+    "u32": (4, "I", "int", "u32", "std::uint32_t"),
+    "u64": (8, "Q", "int", "u64", "std::uint64_t"),
+    "f64": (8, "d", "float", "f64", "double"),
 }
 
 # CCSDS 133.0-B-2 Space Packet Primary Header (6 bytes = 3 x u16 big-endian)
@@ -296,6 +297,172 @@ def generate_rust(version: int, constants: dict[str, list], packets: dict[str, d
     return "\n".join(lines)
 
 
+# Shared C++ codec helpers, emitted once above the packets
+_CPP_HELPERS = """\
+/// Write the low `size` bytes of `value`, most significant first, and move `off` past them.
+inline void write_be(std::span<std::uint8_t> buf, std::size_t& off, std::uint64_t value,
+                     std::size_t size) noexcept {
+    for (std::size_t i = 0; i < size; ++i) {
+        buf[off + i] = static_cast<std::uint8_t>(value >> (8 * (size - 1 - i)));
+    }
+    off += size;
+}
+
+/// Read `size` bytes, most significant first, and move `off` past them.
+[[nodiscard]] inline std::uint64_t read_be(std::span<const std::uint8_t> buf, std::size_t& off,
+                                           std::size_t size) noexcept {
+    std::uint64_t value = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+        value = (value << 8U) | buf[off + i];
+    }
+    off += size;
+    return value;
+}
+
+inline void write_f64(std::span<std::uint8_t> buf, std::size_t& off, double value) noexcept {
+    write_be(buf, off, std::bit_cast<std::uint64_t>(value), 8);
+}
+
+[[nodiscard]] inline double read_f64(std::span<const std::uint8_t> buf, std::size_t& off) noexcept {
+    return std::bit_cast<double>(read_be(buf, off, 8));
+}
+
+/// First header word: version (3 bits), type (1), secondary header flag (1, always 0), APID (11).
+[[nodiscard]] constexpr std::uint16_t header_word0(std::uint16_t packet_type,
+                                                   std::uint16_t apid) noexcept {
+    return static_cast<std::uint16_t>(((CCSDS_VERSION & 0x7U) << 13U) |
+                                      (std::uint32_t{packet_type} << 12U) | (apid & 0x7FFU));
+}
+
+inline void write_header(std::span<std::uint8_t> buf, std::size_t& off, std::uint16_t word0,
+                         std::uint16_t seq, std::uint16_t payload_size) noexcept {
+    write_be(buf, off, word0, 2);
+    write_be(buf, off, (std::uint64_t{SEQ_FLAGS_STANDALONE} << 14U) | (seq & 0x3FFFU), 2);
+    write_be(buf, off, payload_size - std::uint64_t{1}, 2);
+}
+
+/// True if `data` is exactly one packet with this first word and payload size.
+[[nodiscard]] inline bool header_matches(std::span<const std::uint8_t> data, std::uint16_t word0,
+                                         std::uint16_t payload_size) noexcept {
+    if (data.size() != HEADER_SIZE + payload_size) {
+        return false;
+    }
+    std::size_t off = 0;
+    const std::uint64_t got_word0 = read_be(data, off, 2);
+    const std::uint64_t got_word1 = read_be(data, off, 2);
+    const std::uint64_t got_word2 = read_be(data, off, 2);
+    return got_word0 == word0 && (got_word1 >> 14U) == SEQ_FLAGS_STANDALONE &&
+           got_word2 == payload_size - std::uint64_t{1};
+}
+
+/// Extract the 14-bit CCSDS packet sequence count from the 6-byte primary header.
+[[nodiscard]] inline std::optional<std::uint16_t>
+decode_seq(std::span<const std::uint8_t> data) noexcept {
+    if (data.size() < HEADER_SIZE) {
+        return std::nullopt;
+    }
+    std::size_t off = 2;
+    return static_cast<std::uint16_t>(read_be(data, off, 2) & 0x3FFFU);
+}
+"""
+
+
+def generate_cpp(version: int, constants: dict[str, list], packets: dict[str, dict]) -> str:
+    lines: list[str] = [
+        "// AUTO-GENERATED from protocol/packets.toml — do not edit by hand.",
+        "#pragma once",
+        "",
+        "#include <array>",
+        "#include <bit>",
+        "#include <cstddef>",
+        "#include <cstdint>",
+        "#include <optional>",
+        "#include <span>",
+        "",
+        "namespace kestrel {",
+        "",
+        f"inline constexpr std::uint16_t CCSDS_VERSION = {version};",
+        f"inline constexpr std::size_t HEADER_SIZE = {HEADER_SIZE};",
+        f"inline constexpr std::uint16_t SEQ_FLAGS_STANDALONE = {SEQ_FLAGS_STANDALONE};",
+        "",
+    ]
+
+    if constants:
+        for cname, (ctype, cval) in constants.items():
+            lines.append(f"inline constexpr {TYPES[ctype][4]} {cname} = {cval};")
+        lines.append("")
+
+    lines.append(_CPP_HELPERS)
+
+    for name, spec in packets.items():
+        doc = spec.get("doc", "")
+        fields: list[list[str]] = spec["fields"]
+
+        if doc:
+            lines.append(f"/// {doc}")
+        lines.append(f"struct {name} {{")
+        lines.append(f"    static constexpr std::uint16_t APID = {int(spec['id'])};")
+        lines.append(f"    static constexpr std::uint16_t PACKET_TYPE = {_packet_type_bit(spec)};")
+        lines.append(f"    static constexpr std::uint16_t PAYLOAD_SIZE = {_payload_size(fields)};")
+        lines.append("    static constexpr std::size_t ENCODED_SIZE = HEADER_SIZE + PAYLOAD_SIZE;")
+        lines.append("    using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;")
+        lines.append("")
+        for fname, ftype in fields:
+            lines.append(f"    {TYPES[ftype][4]} {fname} = {'0.0' if ftype == 'f64' else '0'};")
+        lines.append("")
+        lines.append(f"    bool operator==(const {name}&) const = default;")
+        lines.append("")
+        lines.append("    [[nodiscard]] Bytes encode() const noexcept {")
+        lines.append("        return encode_with_seq(0);")
+        lines.append("    }")
+        lines.append("")
+        lines.append("    [[nodiscard]] Bytes encode_with_seq(std::uint16_t seq) const noexcept {")
+        lines.append("        Bytes buf{};")
+        lines.append("        std::size_t off = 0;")
+        lines.append(
+            "        write_header(buf, off, header_word0(PACKET_TYPE, APID), seq, PAYLOAD_SIZE);"
+        )
+        for fname, ftype in fields:
+            if ftype == "f64":
+                lines.append(f"        write_f64(buf, off, {fname});")
+            else:
+                lines.append(f"        write_be(buf, off, {fname}, {TYPES[ftype][0]});")
+        lines.append("        return buf;")
+        lines.append("    }")
+        lines.append("")
+        returns = f"    [[nodiscard]] static std::optional<{name}>"
+        signature = "decode(std::span<const std::uint8_t> data) noexcept {"
+        if len(f"{returns} {signature}") <= 100:
+            lines.append(f"{returns} {signature}")
+        else:
+            lines.append(returns)
+            lines.append(f"    {signature}")
+        lines.append(
+            "        if (!header_matches(data, header_word0(PACKET_TYPE, APID), PAYLOAD_SIZE)) {"
+        )
+        lines.append("            return std::nullopt;")
+        lines.append("        }")
+        lines.append("        std::size_t off = HEADER_SIZE;")
+        lines.append(f"        {name} pkt;")
+        for fname, ftype in fields:
+            size, cpp_type = TYPES[ftype][0], TYPES[ftype][4]
+            if ftype == "f64":
+                value = "read_f64(data, off)"
+            elif ftype == "u64":
+                value = "read_be(data, off, 8)"
+            else:
+                value = f"static_cast<{cpp_type}>(read_be(data, off, {size}))"
+            lines.append(f"        pkt.{fname} = {value};")
+        lines.append("        return pkt;")
+        lines.append("    }")
+        lines.append("};")
+        lines.append("")
+
+    lines.append("} // namespace kestrel")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _validate_schema(constants: dict[str, list], packets: dict[str, dict]) -> None:
     for cname, entry in constants.items():
         if len(entry) != 2 or entry[0] not in TYPES:
@@ -317,7 +484,9 @@ def _validate_schema(constants: dict[str, list], packets: dict[str, dict]) -> No
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate Python and Rust CCSDS packet codecs")
+    parser = argparse.ArgumentParser(
+        description="Generate Python, Rust and C++ CCSDS packet codecs"
+    )
     parser.add_argument(
         "--check",
         action="store_true",
@@ -333,15 +502,18 @@ def main() -> None:
     packets: dict[str, dict] = schema["packets"]
     _validate_schema(constants, packets)
 
-    py_src = generate_python(version, constants, packets)
-    rs_src = generate_rust(version, constants, packets)
+    outputs = {
+        PY_OUT: generate_python(version, constants, packets),
+        RS_OUT: generate_rust(version, constants, packets),
+        CPP_OUT: generate_cpp(version, constants, packets),
+    }
 
     if args.check:
-        stale: list[str] = []
-        if not PY_OUT.exists() or PY_OUT.read_text(encoding="utf-8") != py_src:
-            stale.append(str(PY_OUT.relative_to(ROOT)))
-        if not RS_OUT.exists() or RS_OUT.read_text(encoding="utf-8") != rs_src:
-            stale.append(str(RS_OUT.relative_to(ROOT)))
+        stale = [
+            str(path.relative_to(ROOT))
+            for path, src in outputs.items()
+            if not path.exists() or path.read_text(encoding="utf-8") != src
+        ]
         if stale:
             print(
                 f"Generated protocol files are out of date ({', '.join(stale)}). "
@@ -351,12 +523,10 @@ def main() -> None:
             sys.exit(1)
         return
 
-    PY_OUT.parent.mkdir(parents=True, exist_ok=True)
-    RS_OUT.parent.mkdir(parents=True, exist_ok=True)
-
-    PY_OUT.write_text(py_src, encoding="utf-8")
-    RS_OUT.write_text(rs_src, encoding="utf-8")
-    print(f"Generated {PY_OUT.relative_to(ROOT)} and {RS_OUT.relative_to(ROOT)}")
+    for path, src in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(src, encoding="utf-8")
+    print(f"Generated {', '.join(str(path.relative_to(ROOT)) for path in outputs)}")
 
 
 if __name__ == "__main__":
