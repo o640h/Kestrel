@@ -8,11 +8,11 @@ from world.sim import MissionConfig, Simulation
 from world.sun import is_in_eclipse, sun_direction_eci
 from world.thermal import (
     EARTH_IR_W_M2,
-    EARTH_VIEW_FACTOR,
     SOLAR_CONSTANT_W_M2,
     ThermalConfig,
     ThermalState,
     c_to_k,
+    earth_view_factor,
     steady_state_temp_k,
     step_node,
     step_thermal,
@@ -25,16 +25,16 @@ def test_single_node_matches_analytic_steady_state() -> None:
     """Single node settles to (Q_in / (eps * sigma * A))^(1/4) in full Sun & full eclipse."""
     eps_area = 1.0
     capacity = 1_000.0
+    q_eclipse = 0.80 * EARTH_IR_W_M2 * earth_view_factor(525_000.0)
 
     # Full Sun: absorbed sunlight + Earth IR
-    q_sun = 0.80 * SOLAR_CONSTANT_W_M2 * 1.0 + 0.80 * EARTH_IR_W_M2 * EARTH_VIEW_FACTOR * 1.0
+    q_sun = 0.80 * SOLAR_CONSTANT_W_M2 + q_eclipse
     t_sun = c_to_k(0.0)
     for _ in range(30_000):
         t_sun = step_node(t_sun, q_sun, eps_area, capacity, dt=1.0)
     assert t_sun == pytest.approx(steady_state_temp_k(q_sun, eps_area), abs=0.1)
 
     # Full eclipse: Earth IR only
-    q_eclipse = 0.80 * EARTH_IR_W_M2 * EARTH_VIEW_FACTOR * 1.0
     t_ecl = c_to_k(20.0)
     for _ in range(30_000):
         t_ecl = step_node(t_ecl, q_eclipse, eps_area, capacity, dt=1.0)

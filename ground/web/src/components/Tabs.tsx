@@ -134,8 +134,7 @@ export function SystemsTab(props: TabProps) {
 
 function HourAxis({ window }: { window: [number, number] | null }) {
   const ticks: number[] = [];
-  if (window)
-    {
+  if (window) {
     // An hour right at the left edge is left out, as half its label would hang outside the chart
     const from = window[0] + 0.08 * (window[1] - window[0]);
     for (let t = Math.ceil(from / 3600) * 3600; t < window[1]; t += 3600) ticks.push(t);

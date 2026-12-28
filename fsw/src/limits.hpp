@@ -6,8 +6,6 @@
 
 namespace kestrel {
 
-inline constexpr std::uint32_t YELLOW_MASK =
-    LIMIT_BAT_SOC_YELLOW | LIMIT_BAT_TEMP_YELLOW | LIMIT_BUS_TEMP_YELLOW | LIMIT_TANK_TEMP_YELLOW;
 inline constexpr std::uint32_t RED_MASK =
     LIMIT_BAT_SOC_RED | LIMIT_BAT_TEMP_RED | LIMIT_BUS_TEMP_RED | LIMIT_TANK_TEMP_RED;
 

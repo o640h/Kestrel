@@ -17,9 +17,6 @@ def earth_view_factor(altitude_m: float) -> float:
     return ratio * ratio
 
 
-EARTH_VIEW_FACTOR = earth_view_factor(525_000.0)  # ~0.854 at 525 km
-
-
 def c_to_k(temp_c: float) -> float:
     return temp_c + ZERO_C_K
 

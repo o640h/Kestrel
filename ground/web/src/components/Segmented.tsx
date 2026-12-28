@@ -33,7 +33,6 @@ export function Segmented<T extends string | number>(props: Props<T>) {
       className={`segmented ${className}`}
       role="group"
       aria-label={label}
-
       ref={row}
     >
       {pill && <i className="pill" style={{ width: pill.width, translate: `${pill.left}px 0` }} />}

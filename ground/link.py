@@ -188,6 +188,16 @@ class GroundLink:
     def _clear_dump(self) -> None:
         self._dump_seq_id = None
 
+    def _forget_session(self) -> None:
+        """Drop everything received so far: the next frames belong to another run."""
+        self.last_hk = None
+        self.last_hk_seq = None
+        self._last_contact_utc = 0.0
+        self._clear_dump()
+        self._history_by_tick.clear()
+        self.events.clear()
+        self._seen_events.clear()
+
     def set_warp(self, warp: int) -> None:
         self.warp = warp
         self._send_ctrl(f"warp {warp}")
@@ -196,12 +206,7 @@ class GroundLink:
         self.mode = mode
         self.warp = 1 if mode == "live" else 100
         self.contact_station = None
-        self.last_hk = None
-        self._last_contact_utc = 0.0
-        self._clear_dump()
-        self._history_by_tick.clear()
-        self.events.clear()
-        self._seen_events.clear()
+        self._forget_session()
         self._awaiting_session = True
         latest = self._session_id if self._wanted_session_id is None else self._wanted_session_id
         if latest is not None:
@@ -269,13 +274,7 @@ class GroundLink:
                         continue  # a session already left behind
                     prev_contact = self.contact_station
                     if self._session_id is not None and sid != self._session_id:
-                        self.last_hk = None
-                        self.last_hk_seq = None
-                        self._last_contact_utc = 0.0
-                        self._clear_dump()
-                        self._history_by_tick.clear()
-                        self.events.clear()
-                        self._seen_events.clear()
+                        self._forget_session()
                         prev_contact = None
                     self._awaiting_session = False
                     self._wanted_session_id = None
@@ -346,19 +345,15 @@ class GroundLink:
                     if received_items < expected_items and self.contact_station is not None:
                         # Short page due to UDP drop: retry same page
                         self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
-                    elif self._dump_page_hk >= _DUMP_PAGE_SIZE and self.contact_station is not None:
-                        self.dump_records += expected_items
-                        # Advance checkpoint for the finished page before requesting the next
-                        self._last_contact_utc = max(
-                            self._last_contact_utc, self._dump_page_max_utc
-                        )
-                        self._request_dump_page(self._dump_page_max_utc + 1e-3, hk_only=True)
                     else:
                         self.dump_records += expected_items
                         self._last_contact_utc = max(
                             self._last_contact_utc, self._dump_page_max_utc
                         )
-                        self._clear_dump()
+                        if self._dump_page_hk >= _DUMP_PAGE_SIZE and self.contact_station:
+                            self._request_dump_page(self._dump_page_max_utc + 1e-3, hk_only=True)
+                        else:
+                            self._clear_dump()
                 updated = True
         return updated
 

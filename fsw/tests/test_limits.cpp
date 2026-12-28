@@ -52,7 +52,7 @@ void non_finite_readings_trip_every_limit() {
                            .bus_temp_c = broken,
                            .battery_temp_c = broken,
                            .tank_temp_c = broken};
-        check(monitor.update(s).tripped == (YELLOW_MASK | RED_MASK));
+        check(monitor.update(s).tripped == 0xFF);
     }
 }
 

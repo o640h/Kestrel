@@ -11,7 +11,6 @@ from world.orbit import State, gravity_accel, rk4_step
 OMEGA_EARTH_RAD_S = 7.2921150e-5  # Earth sidereal rotation rate (rad/s)
 C_LIGHT_M_S = 299_792_458.0  # speed of light (m/s)
 S_BAND_DOWNLINK_HZ = 2.25e9
-X_BAND_DOWNLINK_HZ = 8.2e9
 
 
 @dataclass(frozen=True, slots=True)

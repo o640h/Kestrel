@@ -4,7 +4,7 @@ import type { History, LimitKey, SeriesKey, Snapshot } from "../types";
 import { useSize } from "../useLayout";
 
 /** Frames further apart than this were not received: leave a hole rather than draw across it. */
-export const GAP_S = 90;
+const GAP_S = 90;
 const AXIS_W = 40;
 
 export interface Series {
@@ -165,9 +165,7 @@ function buildPaths(
     const joined = t - prev <= GAP_S;
     // A lone point draws as a dot thanks to its round line cap
     line += joined ? `L${px} ${py}` : `M${px} ${py}L${px} ${py}`;
-    if (joined) {
-      if (history.in_eclipse[i]) eclipse += `M${x(prev).toFixed(1)} ${base}L${px} ${base}`;
-    }
+    if (joined && history.in_eclipse[i]) eclipse += `M${x(prev).toFixed(1)} ${base}L${px} ${base}`;
     prev = t;
   }
   return { line, eclipse, range };
