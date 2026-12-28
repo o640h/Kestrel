@@ -3,6 +3,7 @@
 #include "packets.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace kestrel {
 
@@ -22,6 +23,9 @@ enum class HeaterMode : std::uint8_t {
     On = HEATER_MODE_ON,
     Off = HEATER_MODE_OFF,
 };
+
+/// The mode for a `HEATER_MODE_*` byte from a command or a saved file, if it is a known one.
+[[nodiscard]] std::optional<HeaterMode> heater_mode_from(std::uint8_t raw) noexcept;
 
 /// One heater: whether it is on, and any manual override still running.
 struct Heater {

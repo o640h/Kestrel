@@ -16,6 +16,19 @@ bool hysteresis(bool currently_on, double temp_c, double on_c, double off_c) noe
 
 } // namespace
 
+std::optional<HeaterMode> heater_mode_from(std::uint8_t raw) noexcept {
+    switch (raw) {
+    case HEATER_MODE_AUTO:
+        return HeaterMode::Auto;
+    case HEATER_MODE_ON:
+        return HeaterMode::On;
+    case HEATER_MODE_OFF:
+        return HeaterMode::Off;
+    default:
+        return std::nullopt;
+    }
+}
+
 void Heater::set_mode(HeaterMode new_mode, std::uint32_t duration_ticks) noexcept {
     mode = new_mode;
     override_ticks = new_mode == HeaterMode::Auto ? 0 : duration_ticks;
