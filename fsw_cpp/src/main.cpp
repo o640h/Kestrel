@@ -17,7 +17,7 @@
 #include <span>
 #include <string_view>
 #include <sys/socket.h>
-#include <sys/time.h>
+#include <sys/time.h> // IWYU pragma: keep (POSIX home of timeval)
 #include <system_error>
 #include <utility>
 

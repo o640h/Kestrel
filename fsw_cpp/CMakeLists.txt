@@ -41,7 +41,7 @@ target_link_libraries(kestrel-fsw PRIVATE fsw)
 enable_testing()
 
 # One small program per test file: ctest runs each and expects exit code 0
-foreach(name IN ITEMS test_bus test_events test_limits test_orbit test_packets test_recorder test_state test_thermal)
+foreach(name IN ITEMS test_bus test_events test_limits test_no_heap test_orbit test_packets test_recorder test_state test_thermal)
     add_executable(${name} tests/${name}.cpp)
     target_link_libraries(${name} PRIVATE fsw)
     add_test(NAME ${name} COMMAND ${name})

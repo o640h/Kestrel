@@ -1,7 +1,6 @@
 #include "check.hpp"
 #include "state.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
