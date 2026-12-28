@@ -7,7 +7,7 @@ test-py:
     uv run pytest -m "not integration"
 
 # Run cross-process Python <-> Rust integration tests
-test-integration: build-fsw
+test-integration: build-fsw (build-cpp "sanitize")
     uv run pytest -m integration
 
 # Run Rust flight software tests

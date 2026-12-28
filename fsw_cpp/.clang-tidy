@@ -9,6 +9,7 @@ Checks: >
   cppcoreguidelines-pro-type-cstyle-cast,
   cppcoreguidelines-pro-type-member-init,
   misc-const-correctness,
+  misc-include-cleaner,
   misc-no-recursion,
   modernize-*,
   performance-*,
@@ -22,6 +23,7 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(src|tests)/[^/]+\.hpp$'
 CheckOptions:
+  misc-include-cleaner.MissingIncludes: false
   readability-identifier-naming.TypeCase: CamelCase
   readability-identifier-naming.FunctionCase: lower_case
   readability-identifier-naming.VariableCase: lower_case
