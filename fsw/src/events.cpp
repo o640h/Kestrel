@@ -11,6 +11,10 @@ bool is_alarm(const Event& ev) noexcept {
     return ev.severity > SEV_INFO;
 }
 
+bool is_yellow(const Event& ev) noexcept {
+    return ev.severity == SEV_YELLOW;
+}
+
 } // namespace
 
 void EventLog::push(const Event& ev) noexcept {
@@ -18,7 +22,12 @@ void EventLog::push(const Event& ev) noexcept {
         const auto alarms = std::ranges::count_if(entries_, is_alarm);
         const bool evict_alarm = std::cmp_greater(alarms, ALARM_RESERVE);
         // A full log always holds one: over the reserve there are alarms, under it routine events
-        auto* const oldest = std::ranges::find(entries_, evict_alarm, is_alarm);
+        auto* oldest = std::ranges::find(entries_, evict_alarm, is_alarm);
+        if (evict_alarm) {
+            // Yellow goes before red, so a run of rejected commands cannot push out a red alarm
+            auto* const yellow = std::ranges::find_if(entries_, is_yellow);
+            oldest = yellow != entries_.end() ? yellow : oldest;
+        }
         std::shift_left(oldest, entries_.end(), 1);
         len_ -= 1;
     }

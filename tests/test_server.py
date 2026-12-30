@@ -18,6 +18,7 @@ import pytest
 from aiohttp import WSMsgType, WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
+from ground import link as link_module
 from ground import server
 from ground.link import GroundLink
 from ground.server import (
@@ -580,7 +581,92 @@ def test_page_that_stops_reading_is_disconnected(
     asyncio.run(scenario())
 
 
+def test_page_that_stops_reading_does_not_hold_up_the_others(
+    bridge: ConsoleBridge, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every page has its own send, so a frozen tab costs nobody else an update."""
+    monkeypatch.setattr(server, "_SEND_TIMEOUT_S", 5.0)
+    send_str = web.WebSocketResponse.send_str
+    frozen: list[web.WebSocketResponse] = []
+
+    async def stall(self: web.WebSocketResponse, data: str, compress: int | None = None) -> None:
+        if not frozen:
+            frozen.append(self)  # the first page to connect
+        elif self is frozen[0]:
+            await asyncio.sleep(60.0)
+        await send_str(self, data, compress)
+
+    monkeypatch.setattr(web.WebSocketResponse, "send_str", stall)
+
+    async def scenario() -> None:
+        async with (
+            TestClient(TestServer(create_app(bridge, tmp_path))) as client,
+            client.ws_connect("/ws") as stuck,
+        ):
+            await stuck.receive(timeout=2)
+            await asyncio.sleep(0.5)  # the push loop is now waiting on the frozen page
+            async with client.ws_connect("/ws") as healthy:
+                for _ in range(4):
+                    assert (await healthy.receive(timeout=1)).type is WSMsgType.TEXT
+
+    asyncio.run(scenario())
+
+
 # -- downloads -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("lost", ["middle", "last"])
+def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
+    """Live events count towards the page, so only the sequence counts show the gap."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+
+            def next_dump() -> Command:
+                while True:
+                    if isinstance(cmd := decode_any_or_none(world.recv(1024)), Command):
+                        return cmd
+
+            def event(tick: int, seq: int) -> None:
+                ev = Event(tick, float(tick), p.EVENT_S_BAND_OFF, p.SEV_INFO, 0, 0.0)
+                world.sendto(ev.encode(seq=seq), page)
+
+            def finish(cmd: Command, next_event_seq: int) -> None:
+                status = f"STATUS 1 scenario 1 Svalbard 0 {next_event_seq}"
+                world.sendto(status.encode(), page)
+                ack = CommandAck(cmd.seq_id, cmd.cmd_id, p.ACK_OK, 2.0)
+                world.sendto(ack.encode(), page)
+
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 0 0", page)
+            poll_until(ground, lambda: ground.dumping)
+            first = next_dump()
+            event(900, seq=0)  # live
+            event(10 if lost == "last" else 11, seq=1 if lost == "last" else 2)
+            finish(first, next_event_seq=3)
+            poll_until(ground, lambda: ground.last_ack is not None)
+            assert ground.dumping  # not taken as complete
+
+            again = next_dump()
+            assert again.arg_f64 == first.arg_f64
+            event(10, seq=3)
+            event(11, seq=4)
+            finish(again, next_event_seq=5)
+            poll_until(ground, lambda: not ground.dumping)
+            assert {ev.tick for ev in ground.events} == {10, 11, 900}
+
+
+def test_repeated_or_late_frames_are_not_counted_as_lost() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+            for tick, seq in enumerate((0x3FFE, 0x3FFF, 0x3FFF, 0, 0x3FFE, 1, 3)):
+                world.sendto(make_hk(tick).encode(seq=seq), page)
+            poll_until(ground, lambda: ground.last_hk is not None and ground.last_hk.tick == 6)
+            assert ground.lost_frames == 1  # only sequence 2 is missing
 
 
 def test_dump_from_a_future_time_does_not_block_later_downloads() -> None:
@@ -641,6 +727,45 @@ def test_ground_waits_for_the_session_it_last_asked_for() -> None:
             assert ground.last_hk is not None and ground.last_hk.tick == 5
             assert ground.mode == "live"
             assert ground.lost_frames == 0
+
+
+def test_lost_mode_request_is_sent_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If the old session keeps answering, world never got the request."""
+    monkeypatch.setattr(link_module, "_MODE_LOST_S", 0.05)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+
+            def next_mode_request() -> bytes:
+                while not (raw := world.recv(1024)).startswith(b"CTRL mode"):
+                    pass
+                return raw
+
+            world.sendto(b"STATUS 7 live 1 none", page)
+            poll_until(ground, lambda: ground._session_id == 7)
+            ground.set_mode("scenario")
+            next_mode_request()  # lost on the way
+
+            for _ in range(2):
+                world.sendto(b"STATUS 7 live 1 none", page)
+                time.sleep(0.02)
+                ground.poll()
+                time.sleep(0.06)
+            assert next_mode_request() == b"CTRL mode scenario"
+            assert ground.mode == "scenario"
+            world.sendto(b"STATUS 8 scenario 100 none", page)
+            poll_until(ground, lambda: not ground._awaiting_session)
+
+            # World restarted in the right mode, with a session id that looks older
+            ground.set_mode("scenario")
+            for _ in range(2):
+                world.sendto(b"STATUS 3 scenario 100 none", page)
+                time.sleep(0.02)
+                ground.poll()
+                time.sleep(0.06)
+            assert not ground._awaiting_session
 
 
 def decode_any_or_none(raw: bytes) -> object:

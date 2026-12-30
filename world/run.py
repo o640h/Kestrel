@@ -144,7 +144,9 @@ def run_world(
             pass
 
     def _send_status() -> None:
-        _send_packet(f"STATUS {session_id} {mode} {warp} {_contact_token()}".encode("ascii"))
+        # The next sequence counts let ground notice when the last packets sent were lost
+        text = f"STATUS {session_id} {mode} {warp} {_contact_token()} {seq_hk} {seq_ev}"
+        _send_packet(text.encode("ascii"))
 
     def _send_snapshot() -> None:
         nonlocal seq_hk, seq_ev
@@ -221,6 +223,8 @@ def run_world(
                     for ev_item in dumped_ev:
                         _send_packet(ev_item.encode(seq=seq_ev))
                         seq_ev = (seq_ev + 1) & 0x3FFF
+                    if dumped_hk or dumped_ev:
+                        _send_status()  # ahead of the ack, so ground can check the whole page
                     _send_packet(ack.encode(seq=seq_ack))
                     seq_ack = (seq_ack + 1) & 0x3FFF
 

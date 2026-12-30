@@ -21,6 +21,7 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
 - [x] `fsw` ported from Rust to C++20 (no exceptions, zero heap after startup, ASan + UBSan in tests), checked byte for byte against the Rust version before it was removed
 - [x] `fsw` copes with dead temperature sensors, corrupt tick numbers, late command resends, and broken latitude or clock readings
+- [x] S-band and X-band on/off events, a 128-event onboard log, and `ground` recovering from lost download packets and mode requests
 
 ## Next up
 

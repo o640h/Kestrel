@@ -75,6 +75,21 @@ void encode_decode_round_trip_matches_continuous_run() {
     check(restored && saved_bytes(continuous) == saved_bytes(*restored));
 }
 
+void radio_band_edges_survive_a_restart() {
+    // `sample_sensor` turns X-band off at tick 200 and S-band off at tick 220
+    for (const std::uint64_t saved_at : {199U, 219U}) {
+        FlightSoftware fsw(1'000.0, 1);
+        for (std::uint64_t tick = 1; tick <= saved_at; ++tick) {
+            (void)fsw.step(sample_sensor(tick));
+        }
+        std::optional<FlightSoftware> restored = decode_state(saved_bytes(fsw));
+        check(restored.has_value());
+        const auto expected = fsw.step(sample_sensor(saved_at + 1));
+        check(expected && expected->events.len() > 0);
+        check(restored && restored->step(sample_sensor(saved_at + 1)) == expected);
+    }
+}
+
 void corrupt_or_truncated_state_is_refused() {
     FlightSoftware fsw(1'000.0, 1);
     (void)fsw.step(sample_sensor(1));
@@ -136,6 +151,7 @@ void save_and_load_through_a_file() {
 
 int main() {
     encode_decode_round_trip_matches_continuous_run();
+    radio_band_edges_survive_a_restart();
     corrupt_or_truncated_state_is_refused();
     full_state_fits_the_buffer_and_a_small_one_is_refused();
     save_and_load_through_a_file();

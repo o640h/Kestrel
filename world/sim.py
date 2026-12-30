@@ -88,7 +88,7 @@ class Simulation:
         self.last_hk: Housekeeping | None = None
         self.last_cmd: ActuatorCmd | None = None
         self.last_contact_hk: Housekeeping | None = None
-        self.events: deque[Event] = deque(maxlen=64)
+        self.events: deque[Event] = deque(maxlen=128)  # as many as the onboard log
 
         a = R_EARTH + config.altitude_m
         self.period_s = orbital_period(a)

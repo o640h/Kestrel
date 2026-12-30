@@ -1,5 +1,25 @@
 # Changelog
 
+## 30/12/26
+
+### Added
+
+- Events when S-band and X-band switch on and off. `SensorTick` now tells `fsw` which radios are in contact.
+
+### Changed
+
+- The onboard event log holds 128 events instead of 64, about a day's worth.
+- Save files are now version 3. An older one is not read: LIVE starts with a fresh warm-up instead.
+- `STATUS` from `world` carries the next frame and event sequence counts.
+
+### Fixed
+
+- A stored-data download asks again for a page when a packet was lost, even if live packets arrived alongside it.
+- A mode switch whose request was lost is sent again, instead of leaving the console waiting forever.
+- Yellow alarms leave a full event log before red ones, so rejected commands cannot push out a red alarm.
+- A repeated or late packet no longer adds thousands to Lost Frames.
+- A browser tab that stops reading no longer holds up the others.
+
 ## 28/12/26
 
 ### Added

@@ -9,6 +9,7 @@ from protocol.generated.packets import ActuatorCmd
 from world.constants import R_EARTH
 from world.power import nadir_deck_normal
 from world.sim import MissionConfig, Simulation
+from world.stations import look_angles
 from world.sun import is_in_eclipse, sun_direction_eci
 from world.thermal import (
     EARTH_ALBEDO,
@@ -47,6 +48,21 @@ def test_live_restart_consistency() -> None:
         + (continuous.state.z - restarted.state.z) ** 2
     )
     assert pos_diff < 5_000.0  # within 5 km (<1 s of travel; J2 short-periodic wobble)
+
+
+def test_radio_flags_follow_each_station_mask() -> None:
+    """fsw is told S-band is on above 5 degrees and X-band above 10."""
+    sim = Simulation(MissionConfig.from_file(SSO_MISSION), mode="scenario")
+    seen: set[tuple[int, int]] = set()
+    for _ in range(2 * round(sim.period_s)):
+        sim.step(1)
+        elevation = max(
+            look_angles(sim.state, sim.utc, s).elevation_deg for s in sim.config.stations
+        )
+        flags = (sim.sense(sim.tick).s_band_on, sim.sense(sim.tick).x_band_on)
+        assert flags == (int(elevation >= 5.0), int(elevation >= 10.0))
+        seen.add(flags)
+    assert seen == {(0, 0), (1, 0), (1, 1)}
 
 
 def test_scenario_warp_is_deterministic() -> None:

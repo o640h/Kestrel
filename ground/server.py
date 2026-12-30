@@ -11,7 +11,7 @@ import math
 import sys
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -852,7 +852,12 @@ def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application
     clients: dict[web.WebSocketResponse, int | None] = {}  # the history revision each page has
     transports: dict[web.WebSocketResponse, asyncio.Transport | None] = {}
 
-    async def push(targets: Iterable[web.WebSocketResponse]) -> None:
+    sending: dict[web.WebSocketResponse, asyncio.Task[None]] = {}  # the push loop's, by page
+
+    def prepare(
+        targets: Iterable[web.WebSocketResponse],
+    ) -> list[tuple[web.WebSocketResponse, Coroutine[Any, Any, None]]]:
+        """Build one snapshot per known history and pair each page with its send."""
         texts: dict[int | None, str] = {}  # pages with the same history share one message
 
         async def send(ws: web.WebSocketResponse, text: str, rev: int) -> None:
@@ -873,8 +878,12 @@ def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application
             if known not in texts:
                 snap = bridge.snapshot(known)
                 texts[known] = json.dumps(snap, allow_nan=False, separators=(",", ":"))
-            sends.append(send(ws, texts[known], bridge.history_rev))
-        await asyncio.gather(*sends)
+            sends.append((ws, send(ws, texts[known], bridge.history_rev)))
+        return sends
+
+    async def push(ws: web.WebSocketResponse) -> None:
+        for _, send in prepare([ws]):
+            await send
 
     async def poll_loop() -> None:
         while True:
@@ -885,7 +894,11 @@ def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application
         while True:
             if clients:
                 bridge.poll()  # so the clock is right at this moment, not at the last poll
-                await push(list(clients))
+                # A page still taking its last message is skipped, so it never holds up the others
+                for ws, send in prepare([ws for ws in clients if ws not in sending]):
+                    task = sending[ws] = asyncio.create_task(send)
+                    task.add_done_callback(lambda _, ws=ws: sending.pop(ws, None))
+                    task.add_done_callback(_report_crash)
             # Land just after each quarter second, so clocks on the page tick evenly
             period = 1.0 / PUSH_HZ
             await asyncio.sleep(period - time.time() % period + 0.002)
@@ -898,11 +911,11 @@ def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application
         clients[ws] = None
         transports[ws] = request.transport
         try:
-            await push([ws])
+            await push(ws)
             async for msg in ws:
                 if msg.type is WSMsgType.TEXT:
                     bridge.handle_message(msg.data)
-                    await push([ws])
+                    await push(ws)
         finally:
             clients.pop(ws, None)
             transports.pop(ws, None)
@@ -919,6 +932,7 @@ def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application
         for task in tasks:
             task.add_done_callback(_report_crash)
         yield
+        tasks += sending.values()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

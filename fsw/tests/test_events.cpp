@@ -30,7 +30,7 @@ void routine_events_never_push_out_an_alarm() {
     const auto out = stored(log);
     check(log.len() == EVENT_LOG_CAP);
     check(out[0] == event(1, SEV_RED));
-    check(out[1].tick == 938); // then the 63 newest
+    check(out[1].tick == 874); // then the 127 newest
     check(std::ranges::is_sorted(out, {}, &Event::tick));
 }
 
@@ -46,8 +46,25 @@ void old_alarms_leave_room_for_recent_events() {
     const auto alarms =
         std::ranges::count_if(out, [](const Event& ev) { return ev.severity > SEV_INFO; });
     check(std::cmp_equal(alarms, ALARM_RESERVE));
-    check(out[0].tick == 169); // the newest alarms are the ones kept
+    check(out[0].tick == 137); // the newest alarms are the ones kept
     check(out[EVENT_LOG_CAP - 1].tick == 300);
+}
+
+void yellow_alarms_make_way_before_red_ones() {
+    EventLog log;
+    log.push(event(1, SEV_RED));
+    for (std::uint64_t tick = 2; tick <= 1'000; ++tick) {
+        log.push(event(tick, SEV_YELLOW));
+    }
+    check(stored(log)[0] == event(1, SEV_RED));
+
+    // With nothing but red alarms left, the oldest still makes way for the newest
+    for (std::uint64_t tick = 1'001; tick <= 2'000; ++tick) {
+        log.push(event(tick, SEV_RED));
+    }
+    const auto out = stored(log);
+    check(out[0].tick == 1'873);
+    check(out[EVENT_LOG_CAP - 1].tick == 2'000);
 }
 
 void copy_since_filters_by_time_and_stops_when_out_is_full() {
@@ -84,6 +101,7 @@ void tick_events_share_a_timestamp_and_never_overflow() {
 int main() {
     routine_events_never_push_out_an_alarm();
     old_alarms_leave_room_for_recent_events();
+    yellow_alarms_make_way_before_red_ones();
     copy_since_filters_by_time_and_stops_when_out_is_full();
     tick_events_share_a_timestamp_and_never_overflow();
 }

@@ -28,6 +28,10 @@ _HELLO_RETRY_S = 0.5
 _CHILD_IDLE_TIMEOUT_S = 5.0
 _DUMP_PAGE_SIZE = 64
 _DUMP_RETRY_S = 2.0
+# World answers every ping queued with a mode request at once, before acting on it. The old session
+# still answering this much later therefore means the request never arrived.
+_MODE_LOST_S = 3.0
+_RX_BUFFER_BYTES = 1 << 20  # a full event log and a page of frames arrive in one burst
 _HISTORY_MAX_FRAMES = 1024
 _HISTORY_STRIDE_TICKS = 30  # 1024 x 30 s = ~8.5 h (> 5 orbits), immune to 1 Hz pass bursts
 _SEEN_EVENTS_MAX = 1024  # far more than the onboard log can ever replay
@@ -86,6 +90,7 @@ class GroundLink:
             self.port = world_port
 
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, _RX_BUFFER_BYTES)
         self._sock.connect(("127.0.0.1", self.port))
         self._sock.setblocking(False)
 
@@ -94,15 +99,17 @@ class GroundLink:
         self.contact_station: str | None = None
         self.last_hk: Housekeeping | None = None
         self.last_hk_seq: int | None = None
+        self._last_event_seq: int | None = None
         self.last_rx_mono: float | None = None
         self.lost_frames: int = 0
         self._history_by_tick: dict[int, Housekeeping] = {}
-        self.events: deque[Event] = deque(maxlen=128)
+        self.events: deque[Event] = deque(maxlen=256)  # twice the onboard log
         self._seen_events: dict[tuple[int, int, int, float, float | None], None] = {}
         self._session_id: int | None = None
         self._awaiting_session: bool = False
         # The world adds one to its session id per mode request, so this is the session asked for
         self._wanted_session_id: int | None = None
+        self._left_behind_mono: float | None = None  # first answer from the old session
         # Random starting seq_id so a restarted ground attaching to a live world won't
         # collide with fsw's last-command deduplication slot.
         self._next_cmd_seq_id: int = secrets.randbelow(0xFFFF_0000) + 1
@@ -122,6 +129,7 @@ class GroundLink:
         self._dump_page_hk: int = 0
         self._dump_page_ev: int = 0
         self._dump_page_max_utc: float = 0.0
+        self._dump_page_lossy: bool = False
         self.dump_records: int = 0  # records received by the current (or last) paged dump
 
         self._send_ctrl("hello")
@@ -177,6 +185,7 @@ class GroundLink:
         self._dump_hk_only = hk_only
         self._dump_page_hk = 0
         self._dump_page_ev = 0
+        self._dump_page_lossy = False
         self._dump_page_max_utc = 0.0  # moved only by frames received, not by the time asked for
         self._dump_sent_mono = time.monotonic()
         self._dump_seq_id = self.send_command(
@@ -192,6 +201,7 @@ class GroundLink:
         """Drop everything received so far: the next frames belong to another run."""
         self.last_hk = None
         self.last_hk_seq = None
+        self._last_event_seq = None
         self._last_contact_utc = 0.0
         self._clear_dump()
         self._history_by_tick.clear()
@@ -208,10 +218,44 @@ class GroundLink:
         self.contact_station = None
         self._forget_session()
         self._awaiting_session = True
+        self._left_behind_mono = None
         latest = self._session_id if self._wanted_session_id is None else self._wanted_session_id
         if latest is not None:
             self._wanted_session_id = (latest + 1) & 0xFFFF_FFFF
         self._send_ctrl(f"mode {mode}")
+
+    def _old_session_answered(self, sid: int, mode: str, now: float) -> bool:
+        """Handle STATUS from a session not asked for. True if it should be used after all."""
+        if self._left_behind_mono is None:
+            self._left_behind_mono = now
+        if now - self._left_behind_mono < _MODE_LOST_S:
+            return False
+        if mode == self.mode:
+            return True  # world restarted in the right mode by itself
+        self._left_behind_mono = None
+        self._wanted_session_id = (sid + 1) & 0xFFFF_FFFF
+        self._send_ctrl(f"mode {self.mode}")
+        return False
+
+    def _check_seq(self, last: int | None, seq: int) -> tuple[int, int]:
+        """Return the newest sequence count and how many packets were missed before this one."""
+        if last is None:
+            return seq, 0
+        missed = (seq - last - 1) & 0x3FFF
+        if missed >= 0x2000:
+            return last, 0  # a repeated or late packet, not thousands of lost ones
+        if missed > 0:
+            self._dump_page_lossy = True
+        return seq, missed
+
+    def _check_next(self, last: int | None, next_seq: int) -> tuple[int, int]:
+        """As `_check_seq`, given the count the next packet will have: that one is not here yet."""
+        newest, missed = self._check_seq(last, next_seq)
+        return ((next_seq - 1) & 0x3FFF if newest == next_seq else newest), missed
+
+    def _count_frame(self, seq: int) -> None:
+        self.last_hk_seq, missed = self._check_seq(self.last_hk_seq, seq)
+        self.lost_frames += missed
 
     def _is_wanted(self, sid: int) -> bool:
         """Whether this is the session last asked for, or one started since by another client."""
@@ -268,9 +312,14 @@ class GroundLink:
                     try:
                         sid = int(parts[1])
                         warp_val = max(1, int(parts[3]))
+                        next_seqs = [int(n) for n in parts[5:7]]
                     except ValueError:
                         continue
-                    if self._awaiting_session and not self._is_wanted(sid):
+                    if (
+                        self._awaiting_session
+                        and not self._is_wanted(sid)
+                        and not self._old_session_answered(sid, parts[2], now)
+                    ):
                         continue  # a session already left behind
                     prev_contact = self.contact_station
                     if self._session_id is not None and sid != self._session_id:
@@ -279,6 +328,12 @@ class GroundLink:
                     self._awaiting_session = False
                     self._wanted_session_id = None
                     self._session_id = sid
+                    if len(next_seqs) == 2:
+                        self.last_hk_seq, missed = self._check_next(self.last_hk_seq, next_seqs[0])
+                        self.lost_frames += missed
+                        self._last_event_seq, _ = self._check_next(
+                            self._last_event_seq, next_seqs[1]
+                        )
                     self.mode = "live" if parts[2] == "live" else "scenario"
                     self.warp = warp_val
                     raw_contact = parts[4] if len(parts) >= 5 else "none"
@@ -300,12 +355,7 @@ class GroundLink:
             except ValueError:
                 continue
             if isinstance(pkt, Housekeeping):
-                seq = decode_seq(raw)
-                if self.last_hk_seq is not None:
-                    expected = (self.last_hk_seq + 1) & 0x3FFF
-                    if seq != expected:
-                        self.lost_frames += (seq - expected) & 0x3FFF
-                self.last_hk_seq = seq
+                self._count_frame(decode_seq(raw))
                 self._record_history(pkt)
                 if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
                     self._dump_page_hk += 1
@@ -322,6 +372,7 @@ class GroundLink:
                     self.last_rx_mono = now
                 updated = True
             elif isinstance(pkt, Event):
+                self._last_event_seq, _ = self._check_seq(self._last_event_seq, decode_seq(raw))
                 if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
                     self._dump_page_ev += 1
                 val_key = None if math.isnan(pkt.value) else pkt.value
@@ -342,8 +393,9 @@ class GroundLink:
                 ):
                     expected_items = round(pkt.value)
                     received_items = self._dump_page_hk + self._dump_page_ev
-                    if received_items < expected_items and self.contact_station is not None:
-                        # Short page due to UDP drop: retry same page
+                    # Live packets count too and can hide a loss, so check the sequence counts as well
+                    short = received_items < expected_items or self._dump_page_lossy
+                    if short and self.contact_station is not None:
                         self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
                     else:
                         self.dump_records += expected_items

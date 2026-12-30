@@ -18,6 +18,8 @@ from protocol.generated.packets import (
     decode_seq,
 )
 
+_RX_BUFFER_BYTES = 1 << 20  # a full event log and a page of frames arrive in one burst
+
 # KESTREL_FSW_BIN picks another build, such as the ASan + UBSan one
 DEFAULT_FSW_BIN = Path(os.environ.get("KESTREL_FSW_BIN", "fsw/build/debug/kestrel-fsw"))
 
@@ -78,6 +80,7 @@ class FswLink:
             int(parts[3]) if len(parts) >= 4 and parts[2] == "RESTORED" else None
         )
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, _RX_BUFFER_BYTES)
         self._sock.connect(("127.0.0.1", self.port))  # accept packets only from our fsw peer
         self._sock.settimeout(timeout_s)
         self._sensor_seq = 0

@@ -11,14 +11,15 @@ namespace kestrel {
 
 /// Worst case: startup, every limit bit (8), both heaters, eclipse, and S/X-band edges in one tick.
 inline constexpr std::size_t MAX_EVENTS_PER_TICK = 14;
-inline constexpr std::size_t EVENT_LOG_CAP = 64;
+inline constexpr std::size_t EVENT_LOG_CAP = 128; // about a day of events
 /// Alarms may hold on to this much of a full log; the rest always goes to the newest events.
 inline constexpr std::size_t ALARM_RESERVE = EVENT_LOG_CAP / 2;
 
 /// Fixed-size onboard event log, oldest first (no heap).
 ///
 /// Once full, routine events make way first, so an eclipse entry cannot push out an alarm. Alarms
-/// beyond `ALARM_RESERVE` give up their oldest instead, so old alarms cannot crowd out recent news.
+/// beyond `ALARM_RESERVE` give up their oldest instead, yellow before red, so old alarms cannot
+/// crowd out recent news.
 class EventLog {
 public:
     void push(const Event& ev) noexcept;

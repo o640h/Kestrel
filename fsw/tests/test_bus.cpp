@@ -312,6 +312,30 @@ void non_finite_sensor_reading_trips_red_limit() {
     check(out.events.len() == 9); // FSW_STARTED + every limit reported, none dropped
 }
 
+void busiest_tick_reports_every_event() {
+    FlightSoftware nominal(0.0, 1);
+    SensorTick s = sample_sensor(1);
+    s.battery_soc = 0.9;
+    (void)must_step(nominal, s);
+
+    // Restart, eclipse, both bands, all eight limits and both heaters in the same second
+    FlightSoftware fsw(nominal.state());
+    fsw.arm_restored_event(60.0);
+    s.tick = 2;
+    s.sun_visible = 0;
+    s.s_band_on = 1;
+    s.x_band_on = 1;
+    s.battery_soc = 0.01;
+    s.bus_temp_c = -90.0;
+    s.battery_temp_c = -60.0;
+    s.tank_temp_c = -60.0;
+    const StepOutput out = must_step(fsw, s);
+    check(out.events.len() == 14);
+    check(out.hk.event_count == 14);
+    check(out.events.events()[0].event_id == EVENT_FSW_RESTORED);
+    check(out.events.events()[13].event_id == EVENT_TANK_HEATER_ON); // the last one pushed
+}
+
 void event_log_has_fixed_capacity_and_wraps() {
     FlightSoftware fsw(0.0, 1);
     for (std::uint64_t tick = 1; tick <= 200; ++tick) {
@@ -486,6 +510,7 @@ int main() {
     limit_flags_do_not_flicker_near_boundary();
     red_and_high_temperature_limits_trip_and_emit_alarms();
     non_finite_sensor_reading_trips_red_limit();
+    busiest_tick_reports_every_event();
     event_log_has_fixed_capacity_and_wraps();
     recorder_frames_count_up_on_the_stride_and_stop_at_capacity();
     recorder_stores_on_stride_and_dump_stored_returns_chronological_data();
