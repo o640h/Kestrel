@@ -50,6 +50,10 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
     )
 
 
+# LIVE warms up for five orbits first: 5-10 s under the sanitizers, and a test may need two starts
+_LIVE_START_TIMEOUT_S = 30.0
+
+
 class _DropFirstRecvSocket:
     """Proxy around a UDP socket that drops the very first received packet once."""
 
@@ -349,7 +353,7 @@ def test_three_process_world_fsw_ground_ccsds_stream() -> None:
 
         # Switching mode keeps CCSDS sequence counts continuous (zero false lost frames)
         ground.set_mode("live")
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + _LIVE_START_TIMEOUT_S
         while time.monotonic() < deadline:
             ground.poll()
             if ground.last_hk is not None and ground.mode == "live":
@@ -370,10 +374,10 @@ def test_rapid_mode_switches_land_on_the_last_one_asked_for() -> None:
         Path("missions/sso.toml"), mode="scenario", warp=100, radio_gated=False, save_state=False
     ) as ground:
 
-        def poll_for(seconds: float) -> list[str]:
+        def poll_for(seconds: float, *, until_frame: bool = False) -> list[str]:
             modes: list[str] = []
             deadline = time.monotonic() + seconds
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and not (until_frame and modes):
                 ground.poll()
                 if ground.last_hk is not None:
                     modes.append(ground.mode)
@@ -386,7 +390,8 @@ def test_rapid_mode_switches_land_on_the_last_one_asked_for() -> None:
         ground.set_mode("scenario")
         poll_for(0.3)
         ground.set_mode("live")
-        assert set(poll_for(8.0)) == {"live"}
+        assert poll_for(_LIVE_START_TIMEOUT_S, until_frame=True) == ["live"]
+        assert set(poll_for(1.0)) == {"live"}  # and it stays there
         assert ground.lost_frames == 0
 
 
