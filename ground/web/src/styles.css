@@ -329,6 +329,7 @@ button:disabled {
   border-radius: 50%;
   background: var(--accent);
   margin-right: -3px;
+  transform: translateY(-1px);
 }
 .readout.stopped {
   color: var(--unknown);
@@ -625,6 +626,7 @@ h2 {
   height: 7px;
   border: 1px solid var(--unknown);
   border-radius: 50%;
+  transform: translateY(-1px);
   transition:
     background 0.4s,
     border-color 0.4s;

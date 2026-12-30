@@ -29,6 +29,15 @@ std::optional<std::uint32_t> override_ticks(HeaterMode mode, double requested_s)
     return std::nullopt;
 }
 
+/// Emit an edge event when a tracked boolean flips from its previous tick, then update it.
+void push_edge(TickEvents& events, std::optional<bool>& prev, bool current, std::uint16_t on_event,
+               std::uint16_t off_event, double value = 0.0) noexcept {
+    if (prev && current != *prev) {
+        events.push(current ? on_event : off_event, SEV_INFO, value);
+    }
+    prev = current;
+}
+
 /// One event per changed limit, highest bit first so red comes before the yellow of the same limit.
 void push_limit_events(TickEvents& events, const LimitMonitor::Change& change,
                        const SensorTick& sensor) noexcept {
@@ -182,13 +191,14 @@ std::optional<StepOutput> FlightSoftware::step(const SensorTick& sensor) noexcep
         events.push(EVENT_FSW_RESTORED, SEV_INFO, *away_s);
     }
 
-    // 1. Eclipse transitions
+    // 1. Eclipse and radio link transitions
     const bool eclipsed = sensor.sun_visible == 0;
-    if (state_.prev_in_eclipse && eclipsed != *state_.prev_in_eclipse) {
-        events.push(eclipsed ? EVENT_ECLIPSE_ENTER : EVENT_ECLIPSE_EXIT, SEV_INFO,
-                    sensor.battery_soc);
-    }
-    state_.prev_in_eclipse = eclipsed;
+    push_edge(events, state_.prev_in_eclipse, eclipsed, EVENT_ECLIPSE_ENTER, EVENT_ECLIPSE_EXIT,
+              sensor.battery_soc);
+    push_edge(events, state_.prev_s_band_on, sensor.s_band_on != 0, EVENT_S_BAND_ON,
+              EVENT_S_BAND_OFF);
+    push_edge(events, state_.prev_x_band_on, sensor.x_band_on != 0, EVENT_X_BAND_ON,
+              EVENT_X_BAND_OFF);
 
     // 2. Green / yellow / red limit monitors (run before heaters so red limits cancel overrides)
     push_limit_events(events, state_.limits.update(sensor), sensor);

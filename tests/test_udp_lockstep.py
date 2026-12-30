@@ -45,6 +45,8 @@ def _sample_sensor(tick: int, sun_visible: int, array_power_w: float) -> SensorT
         battery_temp_c=10.0,
         panel_temp_c=20.0,
         tank_temp_c=12.0,
+        s_band_on=0,
+        x_band_on=0,
     )
 
 
@@ -161,6 +163,8 @@ def test_lost_event_packet_recovers_on_resend() -> None:
             battery_temp_c=2.5,
             panel_temp_c=-35.0,
             tank_temp_c=5.0,
+            s_band_on=0,
+            x_band_on=0,
         )
         hk, cmd = link.step(cold)
         assert proxy.dropped
@@ -245,6 +249,8 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
             battery_temp_c=4.5,
             panel_temp_c=-30.0,
             tank_temp_c=5.0,
+            s_band_on=0,
+            x_band_on=0,
         )
         hk1, cmd1 = link.step(cool)
         assert cmd1.battery_heater_on == 1
@@ -276,6 +282,8 @@ def test_cold_battery_triggers_heater_limit_and_events_over_udp() -> None:
             battery_temp_c=2.5,
             panel_temp_c=-35.0,
             tank_temp_c=5.0,
+            s_band_on=0,
+            x_band_on=0,
         )
         hk2, cmd2 = link.step(cold)
         assert cmd2.battery_heater_on == 1

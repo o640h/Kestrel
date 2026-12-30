@@ -13,7 +13,7 @@ namespace kestrel {
 namespace {
 
 constexpr std::array<std::uint8_t, 6> STATE_MAGIC{'K', 'S', 'T', 'F', 'S', 'W'};
-constexpr std::uint16_t STATE_VERSION = 2;
+constexpr std::uint16_t STATE_VERSION = 3;
 constexpr std::size_t CRC_SIZE = 4;
 
 /// Standard IEEE 802.3 CRC32 (tableless bitwise form; ~115 KB hashes in about 1 ms).
@@ -218,16 +218,16 @@ OrbitTracker read_orbit(Reader& r) noexcept {
     return OrbitTracker(orbit);
 }
 
-// One byte: 0 = no tick seen yet, 1 = sunlit, 2 = in eclipse
-void write_eclipse(Writer& w, const std::optional<bool>& in_eclipse) noexcept {
-    if (!in_eclipse) {
+// One byte: 0 = no tick seen yet, 1 = false, 2 = true
+void write_optional_bool(Writer& w, const std::optional<bool>& value) noexcept {
+    if (!value) {
         w.u8(0);
     } else {
-        w.u8(*in_eclipse ? 2 : 1);
+        w.u8(*value ? 2 : 1);
     }
 }
 
-std::optional<bool> read_eclipse(Reader& r) noexcept {
+std::optional<bool> read_optional_bool(Reader& r) noexcept {
     const std::uint8_t raw = r.u8();
     if (raw > 2) {
         r.fail();
@@ -381,7 +381,9 @@ std::optional<std::size_t> encode_state(const FlightSoftware& fsw,
     w.f64(s.epoch_s);
     w.u64(s.steps_executed);
     write_orbit(w, s.orbit.snapshot());
-    write_eclipse(w, s.prev_in_eclipse);
+    write_optional_bool(w, s.prev_in_eclipse);
+    write_optional_bool(w, s.prev_s_band_on);
+    write_optional_bool(w, s.prev_x_band_on);
     write_heaters(w, s.heaters);
     w.u32(s.limits.flags());
     write_event_log(w, s.event_log);
@@ -414,7 +416,9 @@ std::optional<FlightSoftware> decode_state(std::span<const std::uint8_t> bytes) 
     s.epoch_s = r.f64();
     s.steps_executed = r.u64();
     s.orbit = read_orbit(r);
-    s.prev_in_eclipse = read_eclipse(r);
+    s.prev_in_eclipse = read_optional_bool(r);
+    s.prev_s_band_on = read_optional_bool(r);
+    s.prev_x_band_on = read_optional_bool(r);
     s.heaters = read_heaters(r);
     s.limits = LimitMonitor(r.u32());
     s.event_log = read_event_log(r);

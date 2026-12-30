@@ -9,8 +9,8 @@
 
 namespace kestrel {
 
-/// Worst case: startup, every limit bit (8), both heaters and an eclipse edge in one second.
-inline constexpr std::size_t MAX_EVENTS_PER_TICK = 12;
+/// Worst case: startup, every limit bit (8), both heaters, eclipse, and S/X-band edges in one tick.
+inline constexpr std::size_t MAX_EVENTS_PER_TICK = 14;
 inline constexpr std::size_t EVENT_LOG_CAP = 64;
 /// Alarms may hold on to this much of a full log; the rest always goes to the newest events.
 inline constexpr std::size_t ALARM_RESERVE = EVENT_LOG_CAP / 2;

@@ -26,6 +26,10 @@ EVENT_FSW_STARTED = ["u16", 20]
 EVENT_FSW_RESTORED = ["u16", 21]
 EVENT_CMD_RECEIVED = ["u16", 22]
 EVENT_CMD_REJECTED = ["u16", 23]
+EVENT_S_BAND_ON = ["u16", 30]
+EVENT_S_BAND_OFF = ["u16", 31]
+EVENT_X_BAND_ON = ["u16", 32]
+EVENT_X_BAND_OFF = ["u16", 33]
 
 # limit_flags bitmasks
 LIMIT_BAT_SOC_YELLOW = ["u32", 1]     # 1 << 0 (<0.30)
@@ -83,6 +87,8 @@ fields = [
     ["battery_temp_c", "f64"],
     ["panel_temp_c", "f64"],
     ["tank_temp_c", "f64"],
+    ["s_band_on", "u8"],
+    ["x_band_on", "u8"],
 ]
 
 [packets.ActuatorCmd]

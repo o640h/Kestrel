@@ -42,6 +42,8 @@ struct FlightState {
     std::uint64_t steps_executed = 0;
     OrbitTracker orbit{std::uint32_t{1}};
     std::optional<bool> prev_in_eclipse = std::nullopt;
+    std::optional<bool> prev_s_band_on = std::nullopt;
+    std::optional<bool> prev_x_band_on = std::nullopt;
     HeaterController heaters;
     LimitMonitor limits;
     EventLog event_log;

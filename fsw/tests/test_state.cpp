@@ -35,6 +35,8 @@ SensorTick sample_sensor(std::uint64_t tick) {
         .battery_temp_c = 4.0,
         .panel_temp_c = 20.0,
         .tank_temp_c = 5.0,
+        .s_band_on = static_cast<std::uint8_t>(tick % 90 < 40 ? 1 : 0),
+        .x_band_on = static_cast<std::uint8_t>(tick % 90 < 20 ? 1 : 0),
     };
 }
 

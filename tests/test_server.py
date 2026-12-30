@@ -278,6 +278,10 @@ def test_pass_in_progress_keeps_its_rise_and_reports_radio(
     [
         (p.EVENT_ECLIPSE_ENTER, 0, 0.987, "Eclipse entry"),
         (p.EVENT_BAT_HEATER_ON, 0, 4.96, "Battery heater on"),
+        (p.EVENT_S_BAND_ON, 0, 0.0, "S-band on"),
+        (p.EVENT_S_BAND_OFF, 0, 0.0, "S-band off"),
+        (p.EVENT_X_BAND_ON, 0, 0.0, "X-band on"),
+        (p.EVENT_X_BAND_OFF, 0, 0.0, "X-band off"),
         (p.EVENT_LIMIT_RED, p.LIMIT_BUS_TEMP_RED, 52.04, "Red limit: bus temperature 52.0 °C"),
         (p.EVENT_LIMIT_YELLOW, p.LIMIT_BAT_SOC_YELLOW, 0.29, "Yellow limit: battery charge 29.0 %"),
         (

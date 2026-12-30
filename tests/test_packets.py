@@ -49,6 +49,8 @@ def test_sensor_tick_housekeeping_and_commands_round_trip() -> None:
         battery_temp_c=4.1,
         panel_temp_c=-32.5,
         tank_temp_c=11.6,
+        s_band_on=1,
+        x_band_on=0,
     )
     raw = sensor.encode()
     assert raw[0:2] == bytes([0x10, 0x01])  # TC APID=1

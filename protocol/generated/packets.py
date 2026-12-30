@@ -25,6 +25,10 @@ EVENT_FSW_STARTED: int = 20
 EVENT_FSW_RESTORED: int = 21
 EVENT_CMD_RECEIVED: int = 22
 EVENT_CMD_REJECTED: int = 23
+EVENT_S_BAND_ON: int = 30
+EVENT_S_BAND_OFF: int = 31
+EVENT_X_BAND_ON: int = 32
+EVENT_X_BAND_OFF: int = 33
 LIMIT_BAT_SOC_YELLOW: int = 1
 LIMIT_BAT_SOC_RED: int = 2
 LIMIT_BAT_TEMP_YELLOW: int = 4
@@ -74,12 +78,14 @@ class SensorTick:
     battery_temp_c: float
     panel_temp_c: float
     tank_temp_c: float
+    s_band_on: int
+    x_band_on: int
 
     APID: ClassVar[int] = 1
     PACKET_TYPE: ClassVar[int] = 1
-    PAYLOAD_SIZE: ClassVar[int] = 161
+    PAYLOAD_SIZE: ClassVar[int] = 163
     ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdddddddddddBdddddddd")
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdddddddddddBddddddddBB")
 
     def encode(self, seq: int = 0) -> bytes:
         return self._STRUCT.pack(
@@ -107,6 +113,8 @@ class SensorTick:
             self.battery_temp_c,
             self.panel_temp_c,
             self.tank_temp_c,
+            self.s_band_on,
+            self.x_band_on,
         )
 
     @classmethod

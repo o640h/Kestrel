@@ -30,6 +30,10 @@ inline constexpr std::uint16_t EVENT_FSW_STARTED = 20;
 inline constexpr std::uint16_t EVENT_FSW_RESTORED = 21;
 inline constexpr std::uint16_t EVENT_CMD_RECEIVED = 22;
 inline constexpr std::uint16_t EVENT_CMD_REJECTED = 23;
+inline constexpr std::uint16_t EVENT_S_BAND_ON = 30;
+inline constexpr std::uint16_t EVENT_S_BAND_OFF = 31;
+inline constexpr std::uint16_t EVENT_X_BAND_ON = 32;
+inline constexpr std::uint16_t EVENT_X_BAND_OFF = 33;
 inline constexpr std::uint32_t LIMIT_BAT_SOC_YELLOW = 1;
 inline constexpr std::uint32_t LIMIT_BAT_SOC_RED = 2;
 inline constexpr std::uint32_t LIMIT_BAT_TEMP_YELLOW = 4;
@@ -113,7 +117,7 @@ inline void write_header(std::span<std::uint8_t> buf, std::size_t& off, std::uin
 struct SensorTick {
     static constexpr std::uint16_t APID = 1;
     static constexpr std::uint16_t PACKET_TYPE = 1;
-    static constexpr std::uint16_t PAYLOAD_SIZE = 161;
+    static constexpr std::uint16_t PAYLOAD_SIZE = 163;
     static constexpr std::size_t ENCODED_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
     using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;
 
@@ -138,6 +142,8 @@ struct SensorTick {
     double battery_temp_c = 0.0;
     double panel_temp_c = 0.0;
     double tank_temp_c = 0.0;
+    std::uint8_t s_band_on = 0;
+    std::uint8_t x_band_on = 0;
 
     bool operator==(const SensorTick&) const = default;
 
@@ -170,6 +176,8 @@ struct SensorTick {
         write_f64(buf, off, battery_temp_c);
         write_f64(buf, off, panel_temp_c);
         write_f64(buf, off, tank_temp_c);
+        write_be(buf, off, s_band_on, 1);
+        write_be(buf, off, x_band_on, 1);
         return buf;
     }
 
@@ -201,6 +209,8 @@ struct SensorTick {
         pkt.battery_temp_c = read_f64(data, off);
         pkt.panel_temp_c = read_f64(data, off);
         pkt.tank_temp_c = read_f64(data, off);
+        pkt.s_band_on = static_cast<std::uint8_t>(read_be(data, off, 1));
+        pkt.x_band_on = static_cast<std::uint8_t>(read_be(data, off, 1));
         return pkt;
     }
 };

@@ -195,6 +195,14 @@ def format_event(ev: Event) -> str:
             cmd_id = round(ev.value) if math.isfinite(ev.value) else -1
             name = _CMD_NAMES.get(cmd_id, f"cmd {cmd_id}")
             return f"{name} rejected"
+        case p.EVENT_S_BAND_ON:
+            return "S-band on"
+        case p.EVENT_S_BAND_OFF:
+            return "S-band off"
+        case p.EVENT_X_BAND_ON:
+            return "X-band on"
+        case p.EVENT_X_BAND_OFF:
+            return "X-band off"
     return f"Event {ev.event_id} ({ev.value:.2f})"
 
 

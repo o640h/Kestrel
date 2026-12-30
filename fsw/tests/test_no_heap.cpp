@@ -66,7 +66,9 @@ int main() {
                                 .battery_soc = 0.5 + (swing * 0.005),
                                 .bus_temp_c = swing,
                                 .battery_temp_c = swing,
-                                .tank_temp_c = swing};
+                                .tank_temp_c = swing,
+                                .s_band_on = static_cast<std::uint8_t>(tick % 90 < 40 ? 1 : 0),
+                                .x_band_on = static_cast<std::uint8_t>(tick % 90 < 20 ? 1 : 0)};
         check(fsw.step(sensor).has_value());
         check(fsw.step(sensor).has_value()); // resent tick
 

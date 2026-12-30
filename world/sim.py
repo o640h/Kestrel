@@ -165,6 +165,8 @@ class Simulation:
             battery_temp_c=self.thermal.battery_c,
             panel_temp_c=self.thermal.panel_c,
             tank_temp_c=self.thermal.tank_c,
+            s_band_on=1 if (self.contact is not None and self.contact.in_s_band) else 0,
+            x_band_on=1 if (self.contact is not None and self.contact.in_x_band) else 0,
         )
 
     def attach_fsw(self, fsw: FswLink, sync: bool = True) -> Housekeeping | None:

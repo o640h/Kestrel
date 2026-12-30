@@ -199,6 +199,47 @@ void tank_heater_hysteresis_turns_on_at_minus_5_off_at_minus_2_without_warning()
     }
 }
 
+void radio_band_edges_emit_events_without_firing_on_first_tick() {
+    FlightSoftware fsw(1'000.0, 1);
+
+    // Starting mid-pass must not emit spurious ON events on tick 1
+    SensorTick s = sample_sensor(1);
+    s.s_band_on = 1;
+    s.x_band_on = 1;
+    const StepOutput first = must_step(fsw, s);
+    check(first.events.len() == 1 && first.events.events()[0].event_id == EVENT_FSW_STARTED);
+
+    // Holding steady emits nothing
+    s.tick = 2;
+    check(must_step(fsw, s).events.len() == 0);
+
+    // X-band drops below 10 deg while S-band stays up
+    s.tick = 3;
+    s.x_band_on = 0;
+    const StepOutput x_off = must_step(fsw, s);
+    check(x_off.events.len() == 1);
+    check(x_off.events.events()[0].event_id == EVENT_X_BAND_OFF);
+    check(x_off.events.events()[0].severity == SEV_INFO);
+    check(x_off.events.events()[0].value == 0.0);
+
+    // S-band drops below 5 deg
+    s.tick = 4;
+    s.s_band_on = 0;
+    const StepOutput s_off = must_step(fsw, s);
+    check(s_off.events.len() == 1 && s_off.events.events()[0].event_id == EVENT_S_BAND_OFF);
+
+    // Next pass: S-band rises first, then X-band
+    s.tick = 5;
+    s.s_band_on = 1;
+    const StepOutput s_on = must_step(fsw, s);
+    check(s_on.events.len() == 1 && s_on.events.events()[0].event_id == EVENT_S_BAND_ON);
+
+    s.tick = 6;
+    s.x_band_on = 1;
+    const StepOutput x_on = must_step(fsw, s);
+    check(x_on.events.len() == 1 && x_on.events.events()[0].event_id == EVENT_X_BAND_ON);
+}
+
 void duplicate_tick_does_not_retrigger_heater_or_duplicate_events() {
     FlightSoftware fsw(0.0, 1);
     SensorTick cold = sample_sensor(10, 0, 0.0);
@@ -440,6 +481,7 @@ int main() {
     orbit_number_at_day_365_only_increments_by_one_at_ascending_nodes();
     battery_heater_hysteresis_turns_on_at_5_off_at_8_without_warning();
     tank_heater_hysteresis_turns_on_at_minus_5_off_at_minus_2_without_warning();
+    radio_band_edges_emit_events_without_firing_on_first_tick();
     duplicate_tick_does_not_retrigger_heater_or_duplicate_events();
     limit_flags_do_not_flicker_near_boundary();
     red_and_high_temperature_limits_trip_and_emit_alarms();

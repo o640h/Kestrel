@@ -63,6 +63,8 @@ void sensor_tick_and_commands_round_trip_big_endian_ccsds() {
         .battery_temp_c = 4.1,
         .panel_temp_c = -32.5,
         .tank_temp_c = 11.6,
+        .s_band_on = 1,
+        .x_band_on = 0,
     };
 
     const auto bytes = pkt.encode();
