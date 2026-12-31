@@ -681,13 +681,36 @@ def test_live_loss_is_fetched_from_onboard_storage(kind: str) -> None:
             poll_until(ground, lambda: not ground.dumping)
 
             world.sendto(make_hk(30, utc_s=1_030.0).encode(seq=0), page)
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 1 0", page)  # all well up to here
             if kind == "frame":  # sequence 1 is lost
                 world.sendto(make_hk(90, utc_s=1_090.0).encode(seq=2), page)
-            else:  # only the next STATUS can show that event 0 is missing
-                world.sendto(b"STATUS 1 scenario 1 Svalbard 1 1", page)
+            else:  # event 0 is lost, and a later frame arrives before STATUS shows it
+                world.sendto(make_hk(90, utc_s=1_090.0).encode(seq=1), page)
+                world.sendto(b"STATUS 1 scenario 1 Svalbard 2 1", page)
             poll_until(ground, lambda: ground.dumping)
             again = next_dump()
             assert (again.arg_f64, again.arg_u64) == (1_030.0, 0)
+
+
+def test_unanswered_page_still_asks_for_events_that_were_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Later pages carry frames only, unless an event went missing in the meantime."""
+    monkeypatch.setattr(link_module, "_DUMP_RETRY_S", 0.05)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 0 0", page)
+            poll_until(ground, lambda: ground.dumping)
+            ground._request_dump_page(500.0, hk_only=True)
+            ev = Event(600, 600.0, p.EVENT_S_BAND_OFF, p.SEV_INFO, 0, 0.0, 2)
+            world.sendto(ev.encode(seq=1), page)  # sequence 0 is lost
+            poll_until(ground, lambda: len(ground.events) == 1)
+            time.sleep(0.06)  # no ack: the page is asked for again
+            ground.poll()
+            assert (ground._dump_since_utc, ground._dump_hk_only) == (500.0, False)
 
 
 def test_identical_commands_in_one_second_show_as_two_events() -> None:
@@ -804,6 +827,23 @@ def test_lost_mode_request_is_sent_again(monkeypatch: pytest.MonkeyPatch) -> Non
             assert ground.mode == "scenario"
             world.sendto(b"STATUS 8 scenario 100 none", page)
             poll_until(ground, lambda: not ground._awaiting_session)
+
+            # World froze: answers from before and after the silence are not a lost request
+            monkeypatch.setattr(link_module, "_HEARTBEAT_INTERVAL_S", 0.02)
+            ground.set_mode("live")
+            next_mode_request()
+            for _ in range(2):
+                world.sendto(b"STATUS 8 scenario 100 none", page)
+                time.sleep(0.02)
+                ground.poll()
+                time.sleep(0.06)
+            world.settimeout(0.05)
+            with pytest.raises(TimeoutError):
+                next_mode_request()
+            world.settimeout(2.0)
+            world.sendto(b"STATUS 9 live 1 none", page)
+            poll_until(ground, lambda: not ground._awaiting_session)
+            monkeypatch.setattr(link_module, "_HEARTBEAT_INTERVAL_S", 1.0)
 
             # World restarted in the right mode, with a session id that looks older
             ground.set_mode("scenario")

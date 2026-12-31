@@ -110,6 +110,7 @@ class GroundLink:
         # The world adds one to its session id per mode request, so this is the session asked for
         self._wanted_session_id: int | None = None
         self._left_behind_mono: float | None = None  # first answer from the old session
+        self._left_behind_last: float = 0.0  # and the latest one
         # Random starting seq_id so a restarted ground attaching to a live world won't
         # collide with fsw's last-command deduplication slot.
         self._next_cmd_seq_id: int = secrets.randbelow(0xFFFF_0000) + 1
@@ -121,6 +122,7 @@ class GroundLink:
 
         # Track last UTC actually downlinked in contact (not the initial stale snapshot)
         self._last_contact_utc: float = 0.0
+        self._live_utc: float = 0.0  # newest live frame, before STATUS confirms nothing was lost
         # Paged DUMP_STORED state
         self._dump_seq_id: int | None = None
         self._dump_since_utc: float = 0.0
@@ -196,6 +198,11 @@ class GroundLink:
             arg_f64=since_utc,
         )
 
+    def _repeat_dump_page(self) -> None:
+        """Ask for the same page again, with events if any went missing during it."""
+        hk_only = self._dump_hk_only and not self._dump_events_lost
+        self._request_dump_page(self._dump_since_utc, hk_only=hk_only)
+
     def _clear_dump(self) -> None:
         self._dump_seq_id = None
 
@@ -205,6 +212,7 @@ class GroundLink:
         self.last_hk_seq = None
         self._last_event_seq = None
         self._last_contact_utc = 0.0
+        self._live_utc = 0.0
         self._clear_dump()
         self._history_by_tick.clear()
         self.events.clear()
@@ -228,7 +236,10 @@ class GroundLink:
 
     def _old_session_answered(self, sid: int, mode: str, now: float) -> bool:
         """Handle STATUS from a session not asked for. True if it should be used after all."""
-        if self._left_behind_mono is None:
+        # After a silence world was busy or frozen, and these answers are from before it caught up
+        silent = now - self._left_behind_last > 2.0 * _HEARTBEAT_INTERVAL_S
+        self._left_behind_last = now
+        if self._left_behind_mono is None or silent:
             self._left_behind_mono = now
         if now - self._left_behind_mono < _MODE_LOST_S:
             return False
@@ -263,8 +274,8 @@ class GroundLink:
     def _recover(self, *, frames: int = 0, events: int = 0) -> None:
         """Fetch what was just lost from the recorder and event log, if Kestrel can be reached.
 
-        Live frames never move the checkpoint during a download, so it still marks the last good
-        one. A download already running notices the gap itself and repeats its page.
+        The checkpoint only moves once STATUS shows nothing is missing, so it is always before the
+        gap. A download already running notices the gap itself and repeats its page.
         """
         self._dump_events_lost |= events > 0
         if frames + events > 0 and self.contact_station is not None and not self.dumping:
@@ -312,7 +323,7 @@ class GroundLink:
             and self.contact_station is not None
             and (now - self._dump_sent_mono) >= _DUMP_RETRY_S
         ):
-            self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
+            self._repeat_dump_page()
 
         updated = False
         while True:
@@ -349,6 +360,9 @@ class GroundLink:
                             self._last_event_seq, next_seqs[1]
                         )
                         # Still in the same contact: at AOS and LOS the lines below take over
+                        if missed + missed_events == 0 and not self.dumping:
+                            # Everything sent so far has arrived, so a later download can skip it
+                            self._last_contact_utc = max(self._last_contact_utc, self._live_utc)
                         if prev_contact is not None and parts[4] != "none":
                             self._recover(frames=missed, events=missed_events)
                     self.mode = "live" if parts[2] == "live" else "scenario"
@@ -380,9 +394,9 @@ class GroundLink:
                 if (
                     self._dump_seq_id is None
                     and self.contact_station is not None
-                    and pkt.utc_s > self._last_contact_utc
+                    and pkt.utc_s > self._live_utc
                 ):
-                    self._last_contact_utc = pkt.utc_s
+                    self._live_utc = pkt.utc_s
                 # DUMP_STORED sends older frames first; never rewind last_hk backwards
                 if self.last_hk is None or pkt.tick >= self.last_hk.tick:
                     self.last_hk = pkt
@@ -416,8 +430,7 @@ class GroundLink:
                     # Live packets count too and can hide a loss, so check the sequence counts as well
                     short = received_items < expected_items or self._dump_page_lossy
                     if short and self.contact_station is not None:
-                        hk_only = self._dump_hk_only and not self._dump_events_lost
-                        self._request_dump_page(self._dump_since_utc, hk_only=hk_only)
+                        self._repeat_dump_page()
                     else:
                         self.dump_records += expected_items
                         self._last_contact_utc = max(
