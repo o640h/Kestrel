@@ -70,7 +70,7 @@ $i$ and $\Omega$ set the plane. $a$ sets the size. $u$ says where Kestrel is on 
 $$\mathbf a = -\frac{\mu}{r^3}\,\mathbf r$$
 
 An inverse square law. The extra $r$ turns the position $\mathbf r$ into a unit vector.
-J2 adds up to 0.14% on top, depending on latitude.
+J2 changes this by up to 0.28%: a little stronger at the equator, weaker at the poles.
 
 `two_body_accel` · `j2_accel` · `gravity_accel`
 
@@ -207,8 +207,9 @@ $$Q = G\,(T_\text{bus} - T_\text{node})$$
 
 Over any stretch of time, for the whole craft:
 
-$$\text{heat absorbed} - \text{heat radiated} = \text{change in stored heat} + \text{change in battery energy}$$
+$$\text{heat absorbed} - \text{heat radiated} = \text{change in stored heat} + \text{change in battery energy} + \text{energy sent by radio}$$
 
+The X-band transmitter sends 2 W away as radio waves during passes. The rest of its power becomes heat.
 If this doesn't balance, some energy has been dropped or counted twice.
 
 `test_whole_craft_energy_balances_over_one_orbit`

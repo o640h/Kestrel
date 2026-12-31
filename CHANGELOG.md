@@ -12,6 +12,8 @@
 - The onboard event log holds 128 events instead of 64, about a day's worth.
 - Save files are now version 4. An older one is not read: LIVE starts with a fresh warm-up instead.
 - `STATUS` from `world` carries the next frame and event sequence counts.
+- The physics runs about 70% faster with identical results: stations below the horizon are skipped, and the RK4 step works on plain numbers.
+- `STATUS` also counts passes, so `ground` notices a new one even if it missed the end of the last.
 - Events carry an onboard number (`num`), counted from launch.
 
 ### Fixed
@@ -20,6 +22,13 @@
 - Live frames and events lost during a pass are fetched from the onboard recorder and event log straight away.
 - Two identical commands in the same second show as two events.
 - `fsw` refuses an `--epoch` or `--away-s` that is not a real time, and ignores a corrupt first tick.
+- Autosave asks `fsw` once and waits, so a slow disk no longer stops LIVE.
+- A live event lost just before a later frame is now fetched as well.
+- Predicted pass peaks are right to the second. They were up to 3.6° low near overhead.
+- A heater override shows its own mode on its last tick instead of `Auto`.
+- Orbits hidden by a dead latitude sensor are counted once it recovers, and a clock stepping back cannot give a false period.
+- Closing the console during a LIVE start no longer leaves `fsw` running.
+- Setting the computer's clock back restarts LIVE instead of freezing it.
 - A malformed web origin is refused with a 403 instead of a server error.
 - A mode switch whose request was lost is sent again, instead of leaving the console waiting forever.
 - Yellow alarms leave a full event log before red ones, so rejected commands cannot push out a red alarm.
