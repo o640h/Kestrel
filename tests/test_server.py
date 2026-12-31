@@ -660,8 +660,9 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
             event(11, seq=4)
             finish(again, next_event_seq=5)
             if "STATUS" in lost:  # the gap only shows now, so this page is asked for once more
-                sent = ground._dump_seq_id
-                poll_until(ground, lambda: ground._dump_seq_id != sent)
+                assert ground._dump is not None
+                sent = ground._dump.seq_id
+                poll_until(ground, lambda: ground._dump is not None and ground._dump.seq_id != sent)
                 last = next_dump()
                 assert last.arg_f64 == first.arg_f64
                 event(10, seq=5)
@@ -722,7 +723,8 @@ def test_unanswered_page_still_asks_for_events_that_were_lost(
             poll_until(ground, lambda: len(ground.events) == 1)
             time.sleep(0.06)  # no ack: the page is asked for again
             ground.poll()
-            assert (ground._dump_since_utc, ground._dump_hk_only) == (500.0, False)
+            assert ground._dump is not None
+            assert (ground._dump.since_utc, ground._dump.hk_only) == (500.0, False)
 
 
 def test_missing_the_gap_between_two_passes_still_starts_a_download() -> None:
@@ -741,7 +743,8 @@ def test_missing_the_gap_between_two_passes_still_starts_a_download() -> None:
             world.sendto(make_hk(9_000, utc_s=9_000.0).encode(seq=1), page)
             world.sendto(b"STATUS 1 scenario 1 Svalbard 2 0 2", page)
             poll_until(ground, lambda: ground.dumping)
-            assert ground._dump_since_utc == 1_030.0
+            assert ground._dump is not None
+            assert ground._dump.since_utc == 1_030.0
 
 
 def test_identical_commands_in_one_second_show_as_two_events() -> None:
