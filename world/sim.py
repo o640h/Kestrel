@@ -289,7 +289,7 @@ def start_live_session(
         sim.attach_fsw(fsw)
         if warmup_s > 0:
             sim.step(warmup_s)
-    except Exception:
+    except BaseException:  # including being asked to stop part-way through
         fsw.close()
         raise
     return sim, fsw

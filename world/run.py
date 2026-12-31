@@ -20,6 +20,7 @@ TICK_LOOP_HZ = 20.0
 _REPORT_TICKS = 30  # the recorder's own spacing, so charts look the same at any warp
 _MAX_REPORTS = 64  # per loop, so catching up after a long sleep never overflows UDP buffers
 AUTOSAVE_INTERVAL_S = 300.0  # the most a crash or power cut can lose of a LIVE session
+_CLOCK_SET_BACK_S = 60.0  # LIVE cannot run backwards, so past this it starts again
 _SNAPSHOT_BATCH_SIZE = 64  # paced 64 frames per 50 ms tick so UDP buffers never overflow
 
 
@@ -64,7 +65,7 @@ def collect_snapshot(
             for page_idx in range(10):
                 _, page, evs = fsw.send_command(
                     Command(
-                        seq_id=0,
+                        seq_id=page_idx + 1,  # so a late reply cannot pass for the next page
                         cmd_id=CMD_DUMP_STORED,
                         arg_u64=0 if page_idx == 0 else 1,
                         arg_f64=since,
@@ -107,15 +108,26 @@ def run_world(
     bound_port = sock.getsockname()[1]
 
     stop = False
+    starting = False
 
     def _handle_signal(_signum: int, _frame: object) -> None:
         nonlocal stop
         stop = True
+        if starting:
+            raise SystemExit(0)  # a LIVE start takes seconds, and there is nothing to save yet
+
+    def _start() -> tuple[Simulation, FswLink]:
+        nonlocal starting
+        starting = True
+        try:
+            return _start_session(config, mode, state_dir=state_dir)
+        finally:
+            starting = False
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    sim, fsw = _start_session(config, mode, state_dir=state_dir)
+    sim, fsw = _start()
     print(f"READY {bound_port}", flush=True)
 
     ground_addr: tuple[str, int] | None = None
@@ -126,6 +138,7 @@ def run_world(
     seq_ack = 0
     step_accum = 0.0
     last_loop = time.monotonic()
+    pass_count = 0
     last_save = time.monotonic()
     snapshot_queue: deque[Housekeeping] = deque()
 
@@ -155,8 +168,10 @@ def run_world(
             pass
 
     def _send_status() -> None:
-        # The next sequence counts let ground notice when the last packets sent were lost
-        text = f"STATUS {session_id} {mode} {warp} {_contact_token()} {seq_hk} {seq_ev}"
+        # The next sequence counts let ground notice when the last packets sent were lost,
+        # and the pass count when it missed the end of one pass and the start of the next
+        token = _contact_token()
+        text = f"STATUS {session_id} {mode} {warp} {token} {seq_hk} {seq_ev} {pass_count}"
         _send_packet(text.encode("ascii"))
 
     def _send_snapshot() -> None:
@@ -244,12 +259,17 @@ def run_world(
             if idle_timeout_s > 0.0 and (now_mono - last_ground_seen) > idle_timeout_s:
                 break
 
+            ahead_s = (sim.utc - datetime.now(UTC)).total_seconds() if mode == "live" else 0.0
+            if next_mode is None and ahead_s > _CLOCK_SET_BACK_S:
+                next_mode = "live"
+                mode_requests = 1
+
             if next_mode is not None:
                 _save_live()
                 mode = next_mode
                 session_id = (session_id + mode_requests) & 0xFFFF_FFFF
                 fsw.close()
-                sim, fsw = _start_session(config, mode, state_dir=state_dir)
+                sim, fsw = _start()
                 prev_contact_token = _contact_token()
                 step_accum = 0.0
                 last_save = time.monotonic()
@@ -279,6 +299,8 @@ def run_world(
                 steps -= sim.tick - prev_tick
                 cur_token = _contact_token()
                 if cur_token != prev_contact_token:
+                    if prev_contact_token == "none":
+                        pass_count += 1
                     prev_contact_token = cur_token
                     _send_status()
                 if _in_contact():

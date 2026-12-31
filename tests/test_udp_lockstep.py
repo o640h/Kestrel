@@ -488,6 +488,22 @@ def test_fsw_command_and_dump_stored_over_udp() -> None:
 
 
 @pytest.mark.integration
+def test_late_reply_does_not_pass_for_the_next_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If fsw pauses, a page asked for twice arrives twice, the second time during the next one."""
+    with FswLink(epoch_s=0.0, start_orbit=1) as link:
+        for tick in range(0, 30 * 100, 30):
+            link.step(_sample_sensor(tick, 1, 100.0))
+        first = Command(seq_id=1, cmd_id=CMD_DUMP_STORED, arg_u64=1, arg_f64=0.0)
+        _, page, _ = link.send_command(first)
+        link._sock.send(first.encode())  # the repeat, answered after the next request goes out
+        monkeypatch.setattr(link, "_drain", lambda: None)
+        since = page[-1].utc_s + 1e-3
+        second = Command(seq_id=2, cmd_id=CMD_DUMP_STORED, arg_u64=1, arg_f64=since)
+        _, rest, _ = link.send_command(second)
+        assert [hk.tick for hk in page + rest] == list(range(0, 30 * 100, 30))
+
+
+@pytest.mark.integration
 def test_full_512_frame_recorder_dump_transfers_every_frame() -> None:
     """Filling all 512 recorder slots and paging DUMP_STORED recovers every single frame in order."""
     with FswLink(epoch_s=1_000.0) as link:

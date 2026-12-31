@@ -138,6 +138,7 @@ class FswLink:
 
     def send_command(self, cmd: Command) -> tuple[CommandAck, list[Housekeeping], list[Event]]:
         """Send a CCSDS Command to fsw & collect any dumped frames/events until CommandAck."""
+        self._drain()
         payload = cmd.encode(seq=self._cmd_seq)
         self._cmd_seq = (self._cmd_seq + 1) & 0x3FFF
 
@@ -162,6 +163,10 @@ class FswLink:
                             if len(dumped_hk) + len(dumped_ev) != expected:
                                 break  # incomplete UDP dump page: retry cleanly
                         return (pkt, dumped_hk, dumped_ev)
+                    elif isinstance(pkt, CommandAck):
+                        # The end of a late reply to an earlier command: none of it was ours
+                        dumped_hk.clear()
+                        dumped_ev.clear()
             except TimeoutError, ConnectionRefusedError:
                 self._check_running()
                 continue

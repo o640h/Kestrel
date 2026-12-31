@@ -106,6 +106,7 @@ class GroundLink:
         self.events: deque[Event] = deque(maxlen=256)  # twice the onboard log
         self._seen_events: dict[tuple[int, int, int], None] = {}
         self._session_id: int | None = None
+        self._pass_count: int | None = None  # world's count of passes, from STATUS
         self._awaiting_session: bool = False
         # The world adds one to its session id per mode request, so this is the session asked for
         self._wanted_session_id: int | None = None
@@ -338,6 +339,7 @@ class GroundLink:
                         sid = int(parts[1])
                         warp_val = max(1, int(parts[3]))
                         next_seqs = [int(n) for n in parts[5:7]]
+                        pass_count = int(parts[7]) if len(parts) > 7 else None
                     except ValueError:
                         continue
                     if (
@@ -353,6 +355,9 @@ class GroundLink:
                     self._awaiting_session = False
                     self._wanted_session_id = None
                     self._session_id = sid
+                    if pass_count != self._pass_count:
+                        self._pass_count = pass_count
+                        prev_contact = None  # a new pass, even if the end of the last was missed
                     if len(next_seqs) == 2:
                         self.last_hk_seq, missed = self._check_next(self.last_hk_seq, next_seqs[0])
                         self.lost_frames += missed
@@ -360,10 +365,11 @@ class GroundLink:
                             self._last_event_seq, next_seqs[1]
                         )
                         # Still in the same contact: at AOS and LOS the lines below take over
-                        if missed + missed_events == 0 and not self.dumping:
+                        same_pass = prev_contact is not None
+                        if same_pass and missed + missed_events == 0 and not self.dumping:
                             # Everything sent so far has arrived, so a later download can skip it
                             self._last_contact_utc = max(self._last_contact_utc, self._live_utc)
-                        if prev_contact is not None and parts[4] != "none":
+                        if same_pass and parts[4] != "none":
                             self._recover(frames=missed, events=missed_events)
                     self.mode = "live" if parts[2] == "live" else "scenario"
                     self.warp = warp_val

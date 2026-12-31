@@ -228,7 +228,7 @@ def restore_live_session(
                     if int(gap_s) > 0:
                         sim.step(int(gap_s))
                     return sim, fsw, True
-                except Exception:
+                except BaseException:  # including being asked to stop part-way through
                     fsw.close()
                     raise
             fsw.close()

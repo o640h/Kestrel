@@ -236,6 +236,25 @@ def test_slow_disk_gets_one_save_request(tmp_path: Path) -> None:
 
 
 @pytest.mark.integration
+def test_stopping_during_a_live_start_leaves_no_fsw_behind(tmp_path: Path) -> None:
+    args = ["--mode", "live", "--port", "0", "--state-dir", str(tmp_path)]
+    proc = subprocess.Popen([sys.executable, "-m", "world.run", *args], stdout=subprocess.PIPE)
+    children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
+    try:
+        deadline = time.monotonic() + 5.0
+        while not (fsw_pids := children.read_text().split()):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        time.sleep(0.3)  # well into the warm-up
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=3.0) == 0
+        assert not any(Path(f"/proc/{pid}").exists() for pid in fsw_pids)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+@pytest.mark.integration
 def test_autosave_survives_world_being_killed(tmp_path: Path) -> None:
     """A crash or power cut loses minutes, not the session."""
     code = "import world.run as r; r.AUTOSAVE_INTERVAL_S = 0.5; r.main()"

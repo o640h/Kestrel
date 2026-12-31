@@ -713,6 +713,25 @@ def test_unanswered_page_still_asks_for_events_that_were_lost(
             assert (ground._dump_since_utc, ground._dump_hk_only) == (500.0, False)
 
 
+def test_missing_the_gap_between_two_passes_still_starts_a_download() -> None:
+    """STATUS counts passes, in case the gap was lost or too quick to see."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 0 0 1", page)
+            poll_until(ground, lambda: ground.dumping)
+            ground._clear_dump()
+            world.sendto(make_hk(30, utc_s=1_030.0).encode(seq=0), page)
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 1 0 1", page)
+            poll_until(ground, lambda: ground._last_contact_utc == 1_030.0)
+            world.sendto(make_hk(9_000, utc_s=9_000.0).encode(seq=1), page)
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 2 0 2", page)
+            poll_until(ground, lambda: ground.dumping)
+            assert ground._dump_since_utc == 1_030.0
+
+
 def test_identical_commands_in_one_second_show_as_two_events() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
         world.bind(("127.0.0.1", 0))
