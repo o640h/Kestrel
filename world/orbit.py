@@ -158,39 +158,29 @@ def j2_circular_orbit_state(
     )
 
 
-def _deriv(state: State, accel_fn: AccelFn) -> State:
-    """Time derivative of state: d(r)/dt = v, d(v)/dt = a(r)."""
-    ax, ay, az = accel_fn(state.x, state.y, state.z)
-    return State(state.vx, state.vy, state.vz, ax, ay, az)
-
-
-def _add_scaled(state: State, deriv: State, scale: float) -> State:
-    """Return state + scale * deriv."""
-    return State(
-        state.x + scale * deriv.x,
-        state.y + scale * deriv.y,
-        state.z + scale * deriv.z,
-        state.vx + scale * deriv.vx,
-        state.vy + scale * deriv.vy,
-        state.vz + scale * deriv.vz,
-    )
-
-
 def rk4_step(state: State, dt: float, accel_fn: AccelFn) -> State:
-    """Advance state by a fixed timestep dt (s) using 4th-order Runge-Kutta."""
-    half_dt = 0.5 * dt
+    """Advance state by a fixed timestep dt (s) using 4th-order Runge-Kutta.
 
-    k1 = _deriv(state, accel_fn)
-    k2 = _deriv(_add_scaled(state, k1, half_dt), accel_fn)
-    k3 = _deriv(_add_scaled(state, k2, half_dt), accel_fn)
-    k4 = _deriv(_add_scaled(state, k3, dt), accel_fn)
+    Written out on plain floats, as it is the hottest code in world: at each stage the
+    slope of position is the velocity there, and the slope of velocity is the acceleration.
+    """
+    x, y, z, vx, vy, vz = state
+    h = 0.5 * dt
+
+    ax1, ay1, az1 = accel_fn(x, y, z)
+    vx2, vy2, vz2 = vx + h * ax1, vy + h * ay1, vz + h * az1
+    ax2, ay2, az2 = accel_fn(x + h * vx, y + h * vy, z + h * vz)
+    vx3, vy3, vz3 = vx + h * ax2, vy + h * ay2, vz + h * az2
+    ax3, ay3, az3 = accel_fn(x + h * vx2, y + h * vy2, z + h * vz2)
+    vx4, vy4, vz4 = vx + dt * ax3, vy + dt * ay3, vz + dt * az3
+    ax4, ay4, az4 = accel_fn(x + dt * vx3, y + dt * vy3, z + dt * vz3)
 
     dt6 = dt / 6.0
     return State(
-        state.x + dt6 * (k1.x + 2.0 * k2.x + 2.0 * k3.x + k4.x),
-        state.y + dt6 * (k1.y + 2.0 * k2.y + 2.0 * k3.y + k4.y),
-        state.z + dt6 * (k1.z + 2.0 * k2.z + 2.0 * k3.z + k4.z),
-        state.vx + dt6 * (k1.vx + 2.0 * k2.vx + 2.0 * k3.vx + k4.vx),
-        state.vy + dt6 * (k1.vy + 2.0 * k2.vy + 2.0 * k3.vy + k4.vy),
-        state.vz + dt6 * (k1.vz + 2.0 * k2.vz + 2.0 * k3.vz + k4.vz),
+        x + dt6 * (vx + 2.0 * vx2 + 2.0 * vx3 + vx4),
+        y + dt6 * (vy + 2.0 * vy2 + 2.0 * vy3 + vy4),
+        z + dt6 * (vz + 2.0 * vz2 + 2.0 * vz3 + vz4),
+        vx + dt6 * (ax1 + 2.0 * ax2 + 2.0 * ax3 + ax4),
+        vy + dt6 * (ay1 + 2.0 * ay2 + 2.0 * ay3 + ay4),
+        vz + dt6 * (az1 + 2.0 * az2 + 2.0 * az3 + az4),
     )

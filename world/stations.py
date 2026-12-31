@@ -3,6 +3,7 @@
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 
 from world.constants import R_EARTH, WGS84_E2
 from world.frames import eci_to_ecef, gmst_rad
@@ -68,22 +69,33 @@ def geodetic_to_ecef(
     return (x, y, z)
 
 
+@lru_cache(maxsize=64)
+def _station_frame(
+    station: GroundStation,
+) -> tuple[float, float, float, float, float, float, float]:
+    """Fixed ECEF position & sin/cos of latitude and longitude, worked out once per station."""
+    lat = math.radians(station.lat_deg)
+    lon = math.radians(station.lon_deg)
+    return (
+        *geodetic_to_ecef(station.lat_deg, station.lon_deg, station.alt_m),
+        math.sin(lat),
+        math.cos(lat),
+        math.sin(lon),
+        math.cos(lon),
+    )
+
+
 def look_angles(
     state: State, dt: datetime, station: GroundStation, carrier_hz: float = S_BAND_DOWNLINK_HZ
 ) -> LookAngles:
     """Compute elevation, azimuth, slant range, range rate & Doppler from a station."""
     gmst = gmst_rad(dt)
     sat_x, sat_y, sat_z = eci_to_ecef(state.x, state.y, state.z, gmst)
-    sta_x, sta_y, sta_z = geodetic_to_ecef(station.lat_deg, station.lon_deg, station.alt_m)
+    sta_x, sta_y, sta_z, sin_lat, cos_lat, sin_lon, cos_lon = _station_frame(station)
 
     dx = sat_x - sta_x
     dy = sat_y - sta_y
     dz = sat_z - sta_z
-
-    lat = math.radians(station.lat_deg)
-    lon = math.radians(station.lon_deg)
-    sin_lat, cos_lat = math.sin(lat), math.cos(lat)
-    sin_lon, cos_lon = math.sin(lon), math.cos(lon)
 
     # Rotate ECEF LOS vector into station local East-North-Up (ENU)
     east = -sin_lon * dx + cos_lon * dy
@@ -120,7 +132,14 @@ def best_contact(
 ) -> LookAngles | None:
     """Return LookAngles for the highest-elevation station currently in S-band contact, or None."""
     best: LookAngles | None = None
+    sat_x, sat_y, sat_z = eci_to_ecef(state.x, state.y, state.z, gmst_rad(dt))
     for sta in stations:
+        # Below the horizon (most of the time): skip the full look angles
+        sta_x, sta_y, sta_z, sin_lat, cos_lat, sin_lon, cos_lon = _station_frame(sta)
+        dx, dy, dz = sat_x - sta_x, sat_y - sta_y, sat_z - sta_z
+        up = cos_lat * cos_lon * dx + cos_lat * sin_lon * dy + sin_lat * dz
+        if up < 0.0 < sta.s_band_mask_deg:
+            continue
         la = look_angles(state, dt, sta)
         if la.in_s_band and (best is None or la.elevation_deg > best.elevation_deg):
             best = la
