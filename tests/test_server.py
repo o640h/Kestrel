@@ -617,7 +617,7 @@ def test_page_that_stops_reading_does_not_hold_up_the_others(
 # -- downloads -----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("lost", ["middle", "last"])
+@pytest.mark.parametrize("lost", ["middle", "last", "last and STATUS"])
 def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
     """Live events count towards the page, so only the sequence counts show the gap."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
@@ -635,9 +635,10 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
                 ev = Event(tick, float(tick), p.EVENT_S_BAND_OFF, p.SEV_INFO, 0, 0.0, tick)
                 world.sendto(ev.encode(seq=seq), page)
 
-            def finish(cmd: Command, next_event_seq: int) -> None:
-                status = f"STATUS 1 scenario 1 Svalbard 0 {next_event_seq}"
-                world.sendto(status.encode(), page)
+            def finish(cmd: Command, next_event_seq: int | None) -> None:
+                if next_event_seq is not None:
+                    status = f"STATUS 1 scenario 1 Svalbard 0 {next_event_seq}"
+                    world.sendto(status.encode(), page)
                 ack = CommandAck(cmd.seq_id, cmd.cmd_id, p.ACK_OK, 2.0)
                 world.sendto(ack.encode(), page)
 
@@ -645,8 +646,11 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
             poll_until(ground, lambda: ground.dumping)
             first = next_dump()
             event(900, seq=0)  # live
-            event(10 if lost == "last" else 11, seq=1 if lost == "last" else 2)
-            finish(first, next_event_seq=3)
+            if lost == "middle":
+                event(11, seq=2)
+            else:
+                event(10, seq=1)
+            finish(first, next_event_seq=None if "STATUS" in lost else 3)
             poll_until(ground, lambda: ground.last_ack is not None)
             assert ground.dumping  # not taken as complete
 
@@ -655,6 +659,14 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
             event(10, seq=3)
             event(11, seq=4)
             finish(again, next_event_seq=5)
+            if "STATUS" in lost:  # the gap only shows now, so this page is asked for once more
+                sent = ground._dump_seq_id
+                poll_until(ground, lambda: ground._dump_seq_id != sent)
+                last = next_dump()
+                assert last.arg_f64 == first.arg_f64
+                event(10, seq=5)
+                event(11, seq=6)
+                finish(last, next_event_seq=7)
             poll_until(ground, lambda: not ground.dumping)
             assert {ev.tick for ev in ground.events} == {10, 11, 900}
 
@@ -774,6 +786,7 @@ def test_dump_from_a_future_time_does_not_block_later_downloads() -> None:
             def answer(cmd: Command, frames: list[Housekeeping]) -> None:
                 for hk in frames:
                     world.sendto(hk.encode(), page)
+                world.sendto(f"STATUS 1 scenario 1 Svalbard {len(frames)} 0".encode(), page)
                 ack = CommandAck(cmd.seq_id, cmd.cmd_id, p.ACK_OK, float(len(frames)))
                 world.sendto(ack.encode(), page)
                 poll_until(ground, lambda: not ground.dumping)

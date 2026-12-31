@@ -134,6 +134,7 @@ class GroundLink:
         self._dump_page_max_utc: float = 0.0
         self._dump_page_lossy: bool = False
         self._dump_events_lost: bool = False
+        self._confirmed: bool = False  # STATUS has counted everything received so far
         self.dump_records: int = 0  # records received by the current (or last) paged dump
 
         self._send_ctrl("hello")
@@ -359,6 +360,7 @@ class GroundLink:
                         self._pass_count = pass_count
                         prev_contact = None  # a new pass, even if the end of the last was missed
                     if len(next_seqs) == 2:
+                        self._confirmed = True
                         self.last_hk_seq, missed = self._check_next(self.last_hk_seq, next_seqs[0])
                         self.lost_frames += missed
                         self._last_event_seq, missed_events = self._check_next(
@@ -391,6 +393,8 @@ class GroundLink:
                 pkt = decode_any(raw)
             except ValueError:
                 continue
+            if isinstance(pkt, Housekeeping | Event):
+                self._confirmed = False
             if isinstance(pkt, Housekeeping):
                 self._count_frame(decode_seq(raw))
                 self._record_history(pkt)
@@ -433,8 +437,10 @@ class GroundLink:
                 ):
                     expected_items = round(pkt.value)
                     received_items = self._dump_page_hk + self._dump_page_ev
-                    # Live packets count too and can hide a loss, so check the sequence counts as well
-                    short = received_items < expected_items or self._dump_page_lossy
+                    # Live packets count too and can hide a loss, so check the sequence counts as
+                    # well. World sends STATUS just before this ack: without it, assume the worst.
+                    unconfirmed = expected_items > 0 and not self._confirmed
+                    short = received_items < expected_items or self._dump_page_lossy or unconfirmed
                     if short and self.contact_station is not None:
                         self._repeat_dump_page()
                     else:
