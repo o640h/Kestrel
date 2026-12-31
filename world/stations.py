@@ -148,6 +148,25 @@ def _refine_crossing(
     return prev_utc + timedelta(seconds=step_s), best_peak
 
 
+def _refine_peak(state: State, utc: datetime, seconds: int, station: GroundStation) -> float:
+    """Highest elevation over the next `seconds`, checked every second."""
+    peak = look_angles(state, utc, station).elevation_deg
+    for dt_s in range(1, seconds + 1):
+        state = rk4_step(state, 1.0, accel_fn=gravity_accel)
+        t = utc + timedelta(seconds=dt_s)
+        peak = max(peak, look_angles(state, t, station).elevation_deg)
+    return peak
+
+
+@dataclass(slots=True)
+class _ActivePass:
+    """A pass being followed, with the sample just before its highest one."""
+
+    aos_utc: datetime
+    max_elevation_deg: float
+    before_peak: tuple[State, datetime]
+
+
 def predict_passes(
     state: State,
     start_utc: datetime,
@@ -155,14 +174,14 @@ def predict_passes(
     horizon_s: int = 8 * 3_600,
     step_s: int = 10,
 ) -> list[PassWindow]:
-    """Propagate forward & return upcoming S-band pass windows (1 s AOS/LOS accuracy).
+    """Propagate forward & return upcoming S-band pass windows (AOS, LOS and peak to 1 s).
 
     Any pass already in progress when horizon_s is reached is propagated to its LOS
     so passes straddling the horizon are never dropped.
     """
     cur_state = state
     cur_utc = start_utc
-    active: dict[str, tuple[datetime, float]] = {}  # name -> (aos_utc, max_el_deg)
+    active: dict[str, _ActivePass] = {}  # by station name
     passes: list[PassWindow] = []
     max_extension_s = 1_200  # 20 mins max to close any pass straddling horizon_s
 
@@ -179,20 +198,23 @@ def predict_passes(
             if la.in_s_band:
                 if sta.name not in active:
                     if elapsed <= horizon_s:
+                        aos, peak = cur_utc, la.elevation_deg
                         if elapsed > 0 and step_s > 1:
-                            aos, peak = _refine_crossing(prev_state, prev_utc, step_s, sta, True)
-                            active[sta.name] = (aos, max(peak, la.elevation_deg))
-                        else:
-                            active[sta.name] = (cur_utc, la.elevation_deg)
-                else:
-                    aos, peak = active[sta.name]
-                    if la.elevation_deg > peak:
-                        active[sta.name] = (aos, la.elevation_deg)
+                            aos, edge_peak = _refine_crossing(
+                                prev_state, prev_utc, step_s, sta, True
+                            )
+                            peak = max(peak, edge_peak)
+                        active[sta.name] = _ActivePass(aos, peak, (prev_state, prev_utc))
+                elif la.elevation_deg > active[sta.name].max_elevation_deg:
+                    active[sta.name].max_elevation_deg = la.elevation_deg
+                    active[sta.name].before_peak = (prev_state, prev_utc)
             elif sta.name in active:
-                aos, peak = active.pop(sta.name)
+                followed = active.pop(sta.name)
+                aos, peak = followed.aos_utc, followed.max_elevation_deg
                 if elapsed > 0 and step_s > 1:
-                    los, edge_peak = _refine_crossing(prev_state, prev_utc, step_s, sta, False)
-                    peak = max(peak, edge_peak)
+                    los, _ = _refine_crossing(prev_state, prev_utc, step_s, sta, False)
+                    # The true peak lies within one step either side of the highest sample
+                    peak = max(peak, _refine_peak(*followed.before_peak, 2 * step_s, sta))
                 else:
                     los = cur_utc
                 passes.append(

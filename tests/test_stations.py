@@ -112,3 +112,15 @@ def test_predict_passes_completes_pass_straddling_horizon() -> None:
     assert len(partial) == 1
     assert partial[0].aos_utc == first.aos_utc
     assert partial[0].los_utc == first.los_utc
+
+
+def test_predicted_peak_is_the_true_highest_elevation() -> None:
+    """Near overhead, elevation changes by degrees within one 10 s step."""
+    cfg = MissionConfig.from_file(Path("missions/sso.toml"))
+    start = datetime(2027, 1, 5, 12, 0, 0, tzinfo=UTC)
+    sim = Simulation(cfg, mode="live", start_utc=start)
+    coarse = predict_passes(sim.state, start, cfg.stations, horizon_s=86_400)
+    fine = predict_passes(sim.state, start, cfg.stations, horizon_s=86_400, step_s=1)
+    assert len(coarse) == len(fine) > 10
+    for a, b in zip(coarse, fine, strict=True):
+        assert a.max_elevation_deg == pytest.approx(b.max_elevation_deg, abs=0.01)
