@@ -150,6 +150,7 @@ fields = [
     ["severity", "u8"],
     ["limit", "u32"], # LIMIT_* bit the event is about, 0 if none
     ["value", "f64"],
+    ["num", "u32"], # counts every event since launch, so two alike in one second stay apart
 ]
 
 [packets.Command]

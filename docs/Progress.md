@@ -6,7 +6,7 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 ## Completed
 
 - [x] **Phase 1: First Light** — two-body RK4, GMST + WGS84 geodetic, hand-coded Sun + eclipse (verified against `skyfield`), LIVE/SCENARIO clock, and Textual dashboard with Natural Earth braille ground track.
-- [x] **Phase 2: The Bus** — J2 + 10:30 LTAN SSO, Rust `fsw` (edition 2024, no unsafe, zero heap after startup), single-file packet schema & code generator, lockstep UDP loop, electrical power + 4-node thermal models (aligned with `missions/spacecraft.toml`), closed-loop Rust heater control, green/yellow/red limit monitors, fixed-size event log, and 5-orbit headless LIVE warm-up.
+- [x] **Phase 2: The Bus** — J2 + 10:30 LTAN SSO, C++20 `fsw` (no exceptions, zero heap after startup), single-file packet schema & code generator, lockstep UDP loop, electrical power + 4-node thermal models (aligned with `missions/spacecraft.toml`), closed-loop C++ heater control, green/yellow/red limit monitors, fixed-size event log, and 5-orbit headless LIVE warm-up.
 
 ## Phase 3: Talking to It
 
@@ -18,10 +18,10 @@ Legend: `[x]` done · `[~]` iterating · `[ ]` up next
 - [x] Recorder fill level in `Housekeeping` (`protocol/`, `fsw/`), shown in the Radio panel and the Systems chart
 - [x] Limit events carry the limit and its reading, and routine events make way for alarms when the onboard log is full
 - [x] Command and restart events from `fsw` (`FSW_STARTED`, `FSW_RESTORED`, `CMD_RECEIVED`, `CMD_REJECTED`), `SET_HEATER` & `CLEAR_RECORDER` commands, and console telecommand docs in `docs/Commands.md`
-- [x] `fsw` state save/restore & LIVE exit snapshots with catch-up on restart
+- [x] `fsw` state save/restore & LIVE snapshots (every 5 minutes and on exit) with catch-up on restart
 - [x] `fsw` ported from Rust to C++20 (no exceptions, zero heap after startup, ASan + UBSan in tests), checked byte for byte against the Rust version before it was removed
 - [x] `fsw` copes with dead temperature sensors, corrupt tick numbers, late command resends, and broken latitude or clock readings
-- [x] S-band and X-band on/off events, a 128-event onboard log, and `ground` recovering from lost download packets and mode requests
+- [x] S-band and X-band on/off events, a 128-event onboard log, and `ground` recovering from lost telemetry, download packets and mode requests
 
 ## Next up
 

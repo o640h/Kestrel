@@ -19,6 +19,7 @@ DEFAULT_MISSION = Path("missions/sso.toml")
 TICK_LOOP_HZ = 20.0
 _REPORT_TICKS = 30  # the recorder's own spacing, so charts look the same at any warp
 _MAX_REPORTS = 64  # per loop, so catching up after a long sleep never overflows UDP buffers
+AUTOSAVE_INTERVAL_S = 300.0  # the most a crash or power cut can lose of a LIVE session
 _SNAPSHOT_BATCH_SIZE = 64  # paced 64 frames per 50 ms tick so UDP buffers never overflow
 
 
@@ -125,7 +126,17 @@ def run_world(
     seq_ack = 0
     step_accum = 0.0
     last_loop = time.monotonic()
+    last_save = time.monotonic()
     snapshot_queue: deque[Housekeeping] = deque()
+
+    def _save_live() -> None:
+        nonlocal last_save
+        last_save = time.monotonic()
+        if mode == "live" and state_dir is not None:
+            try:
+                save_live_snapshot(sim, fsw, state_dir)
+            except OSError:
+                pass  # an unwritable folder must not stop the simulation
 
     def _contact_token() -> str:
         if not radio_gated:
@@ -234,17 +245,14 @@ def run_world(
                 break
 
             if next_mode is not None:
-                if mode == "live" and state_dir is not None:
-                    try:
-                        save_live_snapshot(sim, fsw, state_dir)
-                    except OSError:
-                        pass
+                _save_live()
                 mode = next_mode
                 session_id = (session_id + mode_requests) & 0xFFFF_FFFF
                 fsw.close()
                 sim, fsw = _start_session(config, mode, state_dir=state_dir)
                 prev_contact_token = _contact_token()
                 step_accum = 0.0
+                last_save = time.monotonic()
                 _send_snapshot()
 
             # 1b. Trickle any queued snapshot history in safe 64-frame batches
@@ -282,13 +290,14 @@ def run_world(
                         _send_packet(sim.last_hk.encode(seq=seq_hk))
                         seq_hk = (seq_hk + 1) & 0x3FFF
 
+            # 3. Save now and then, so a crash loses minutes rather than the whole session
+            if time.monotonic() - last_save >= AUTOSAVE_INTERVAL_S:
+                _save_live()
+
             time.sleep(1.0 / TICK_LOOP_HZ)
     finally:
         try:
-            if mode == "live" and state_dir is not None:
-                save_live_snapshot(sim, fsw, state_dir)
-        except OSError:
-            pass
+            _save_live()
         finally:
             fsw.close()
             sock.close()

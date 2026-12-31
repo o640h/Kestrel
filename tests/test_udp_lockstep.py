@@ -188,6 +188,18 @@ def test_fsw_crash_raises_runtime_error() -> None:
             link.step(_sample_sensor(1, sun_visible=1, array_power_w=300.0))
 
 
+@pytest.mark.parametrize(
+    "args", [("--epoch", "nan"), ("--epoch", "inf"), ("--away-s", "nan"), ("--away-s", "-1")]
+)
+@pytest.mark.integration
+def test_fsw_refuses_times_that_are_not_real(args: tuple[str, str]) -> None:
+    result = subprocess.run(
+        [DEFAULT_FSW_BIN, *args], capture_output=True, text=True, timeout=5.0, check=False
+    )
+    assert result.returncode == 2
+    assert args[0] in result.stderr
+
+
 @pytest.mark.integration
 def test_fsw_exits_cleanly_after_idle_timeout() -> None:
     """If world disappears, fsw exits cleanly once its idle timeout elapses."""

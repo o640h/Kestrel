@@ -387,7 +387,7 @@ struct Housekeeping {
 struct Event {
     static constexpr std::uint16_t APID = 4;
     static constexpr std::uint16_t PACKET_TYPE = 0;
-    static constexpr std::uint16_t PAYLOAD_SIZE = 31;
+    static constexpr std::uint16_t PAYLOAD_SIZE = 35;
     static constexpr std::size_t ENCODED_SIZE = HEADER_SIZE + PAYLOAD_SIZE;
     using Bytes = std::array<std::uint8_t, ENCODED_SIZE>;
 
@@ -397,6 +397,7 @@ struct Event {
     std::uint8_t severity = 0;
     std::uint32_t limit = 0;
     double value = 0.0;
+    std::uint32_t num = 0;
 
     bool operator==(const Event&) const = default;
 
@@ -414,6 +415,7 @@ struct Event {
         write_be(buf, off, severity, 1);
         write_be(buf, off, limit, 4);
         write_f64(buf, off, value);
+        write_be(buf, off, num, 4);
         return buf;
     }
 
@@ -429,6 +431,7 @@ struct Event {
         pkt.severity = static_cast<std::uint8_t>(read_be(data, off, 1));
         pkt.limit = static_cast<std::uint32_t>(read_be(data, off, 4));
         pkt.value = read_f64(data, off);
+        pkt.num = static_cast<std::uint32_t>(read_be(data, off, 4));
         return pkt;
     }
 };

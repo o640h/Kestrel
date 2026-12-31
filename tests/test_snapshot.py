@@ -206,6 +206,34 @@ def test_ctrl_c_to_process_group_saves_live_snapshot_cleanly(tmp_path: Path) -> 
 
 
 @pytest.mark.integration
+def test_autosave_survives_world_being_killed(tmp_path: Path) -> None:
+    """A crash or power cut loses minutes, not the session."""
+    code = "import world.run as r; r.AUTOSAVE_INTERVAL_S = 0.5; r.main()"
+    args = ["--mode", "live", "--port", "0", "--state-dir", str(tmp_path)]
+    proc = subprocess.Popen([sys.executable, "-c", code, *args], stdout=subprocess.PIPE, text=True)
+    fsw_pids: list[int] = []
+    try:
+        assert proc.stdout is not None
+        assert proc.stdout.readline().startswith("READY ")
+        children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text()
+        fsw_pids = [int(pid) for pid in children.split()]
+        deadline = time.monotonic() + 10.0
+        while not (tmp_path / WORLD_STATE_FILE).is_file():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+    finally:
+        proc.kill()  # SIGKILL: no chance to save on the way out
+        proc.wait(timeout=5.0)
+        for pid in fsw_pids:
+            os.kill(pid, signal.SIGTERM)
+
+    config = MissionConfig.from_file(Path("missions/sso.toml"))
+    _, fsw, restored = restore_live_session(config, state_dir=tmp_path)
+    fsw.close()
+    assert restored
+
+
+@pytest.mark.integration
 def test_damaged_overflow_and_mission_change_fall_back_to_fresh_start(tmp_path: Path) -> None:
     """Corrupt JSON, huge utc_s, truncated fsw binary, or edited mission never crash."""
     # 1. Corrupt live_state.json

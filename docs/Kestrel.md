@@ -82,8 +82,8 @@ Becomes an ops console.
 - Onboard recorder, dumped at each pass.
 - Commands with acknowledgements.
 - fsw saves and restores its own state.
-- LIVE snapshots (world and fsw) on exit, and catch-up on start with fsw running. Ground opens on last-known telemetry.
-- [ ] **Done when:** CCSDS packets round-trip in tests, AOS/LOS times match `skyfield`, packets only flow in contact, the same scenario gives identical runs, and after a restart the event log shows what fsw did while the app was closed.
+- LIVE snapshots (world and fsw) every few minutes and on exit, and catch-up on start with fsw running. Ground opens on last-known telemetry.
+- [x] **Done when:** CCSDS packets round-trip in tests, AOS/LOS times match `skyfield`, packets only flow in contact, the same scenario gives identical runs, and after a restart the event log shows what fsw did while the app was closed.
 
 ### Phase 4: Real Orbit
 

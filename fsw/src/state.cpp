@@ -13,7 +13,7 @@ namespace kestrel {
 namespace {
 
 constexpr std::array<std::uint8_t, 6> STATE_MAGIC{'K', 'S', 'T', 'F', 'S', 'W'};
-constexpr std::uint16_t STATE_VERSION = 3;
+constexpr std::uint16_t STATE_VERSION = 4;
 constexpr std::size_t CRC_SIZE = 4;
 
 /// Standard IEEE 802.3 CRC32 (tableless bitwise form; ~115 KB hashes in about 1 ms).
@@ -327,10 +327,13 @@ std::optional<StepOutput> read_last_reply(Reader& r) noexcept {
     if (count > MAX_EVENTS_PER_TICK) {
         r.fail();
     }
+    std::uint32_t first_num = 0;
     for (std::size_t i = 0; i < count && r.ok(); ++i) {
         const auto ev = r.packet<Event>();
         reply.events.push_limit(ev.event_id, ev.severity, ev.limit, ev.value);
+        first_num = i == 0 ? ev.num : first_num;
     }
+    reply.events.number_from(first_num);
     return reply;
 }
 
@@ -387,6 +390,7 @@ std::optional<std::size_t> encode_state(const FlightSoftware& fsw,
     write_heaters(w, s.heaters);
     w.u32(s.limits.flags());
     write_event_log(w, s.event_log);
+    w.u32(s.next_event_num);
     write_recorder(w, s.recorder);
     write_last_reply(w, s.last_reply);
     for (const CommandAck& ack : s.recent_acks) {
@@ -422,6 +426,7 @@ std::optional<FlightSoftware> decode_state(std::span<const std::uint8_t> bytes) 
     s.heaters = read_heaters(r);
     s.limits = LimitMonitor(r.u32());
     s.event_log = read_event_log(r);
+    s.next_event_num = r.u32();
     s.recorder = read_recorder(r);
     s.last_reply = read_last_reply(r);
     for (CommandAck& ack : s.recent_acks) {

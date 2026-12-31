@@ -72,7 +72,11 @@ Config parse_args(std::span<char* const> args) {
         if (name == "--port") {
             cfg.port = parse_number<std::uint16_t>(option, value());
         } else if (name == "--epoch") {
-            cfg.epoch_s = parse_number<double>(option, value());
+            const char* const text = value();
+            cfg.epoch_s = parse_number<double>(option, text);
+            if (!std::isfinite(cfg.epoch_s)) {
+                usage_error("--epoch must be a finite time: ", text);
+            }
         } else if (name == "--orbit") {
             cfg.start_orbit = parse_number<std::uint32_t>(option, value());
         } else if (name == "--idle-timeout") {
@@ -86,7 +90,11 @@ Config parse_args(std::span<char* const> args) {
         } else if (name == "--state-dir") {
             cfg.state_dir = value();
         } else if (name == "--away-s") {
-            cfg.away_s = parse_number<double>(option, value());
+            const char* const text = value();
+            cfg.away_s = parse_number<double>(option, text);
+            if (!std::isfinite(cfg.away_s) || cfg.away_s < 0.0) {
+                usage_error("--away-s must be zero or more: ", text);
+            }
         } else {
             usage_error("unknown option: ", option);
         }

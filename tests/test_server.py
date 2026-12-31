@@ -301,7 +301,7 @@ def test_pass_in_progress_keeps_its_rise_and_reports_radio(
     ],
 )
 def test_format_event(event_id: int, limit: int, value: float, text: str) -> None:
-    ev = Event(1, 0.0, event_id, p.SEV_INFO, limit, value)
+    ev = Event(1, 0.0, event_id, p.SEV_INFO, limit, value, 1)
     assert format_event(ev) == text
 
 
@@ -442,8 +442,10 @@ def test_websocket_pushes_snapshots_and_answers_commands(
                     if rows:
                         break
                 assert [r["state"] for r in rows] == ["no_contact"]
-            with pytest.raises(WSServerHandshakeError):
-                await client.ws_connect("/ws", origin="https://example.com")
+            for origin in ("https://example.com", "http://[bad"):
+                with pytest.raises(WSServerHandshakeError) as refused:
+                    await client.ws_connect("/ws", origin=origin)
+                assert refused.value.status == 403
             assert (await client.get("/")).status == 503  # not built
 
     asyncio.run(scenario())
@@ -630,7 +632,7 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
                         return cmd
 
             def event(tick: int, seq: int) -> None:
-                ev = Event(tick, float(tick), p.EVENT_S_BAND_OFF, p.SEV_INFO, 0, 0.0)
+                ev = Event(tick, float(tick), p.EVENT_S_BAND_OFF, p.SEV_INFO, 0, 0.0, tick)
                 world.sendto(ev.encode(seq=seq), page)
 
             def finish(cmd: Command, next_event_seq: int) -> None:
@@ -655,6 +657,51 @@ def test_live_packet_does_not_hide_one_lost_from_a_download(lost: str) -> None:
             finish(again, next_event_seq=5)
             poll_until(ground, lambda: not ground.dumping)
             assert {ev.tick for ev in ground.events} == {10, 11, 900}
+
+
+@pytest.mark.parametrize("kind", ["frame", "event"])
+def test_live_loss_is_fetched_from_onboard_storage(kind: str) -> None:
+    """A gap in the live stream asks for everything since the last good frame."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+
+            def next_dump() -> Command:
+                while True:
+                    if isinstance(cmd := decode_any_or_none(world.recv(1024)), Command):
+                        return cmd
+
+            world.sendto(b"STATUS 1 scenario 1 Svalbard 0 0", page)
+            poll_until(ground, lambda: ground.dumping)
+            opening = next_dump()
+            ack = CommandAck(opening.seq_id, opening.cmd_id, p.ACK_OK, 0.0)
+            world.sendto(ack.encode(), page)
+            poll_until(ground, lambda: not ground.dumping)
+
+            world.sendto(make_hk(30, utc_s=1_030.0).encode(seq=0), page)
+            if kind == "frame":  # sequence 1 is lost
+                world.sendto(make_hk(90, utc_s=1_090.0).encode(seq=2), page)
+            else:  # only the next STATUS can show that event 0 is missing
+                world.sendto(b"STATUS 1 scenario 1 Svalbard 1 1", page)
+            poll_until(ground, lambda: ground.dumping)
+            again = next_dump()
+            assert (again.arg_f64, again.arg_u64) == (1_030.0, 0)
+
+
+def test_identical_commands_in_one_second_show_as_two_events() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as world:
+        world.bind(("127.0.0.1", 0))
+        world.settimeout(2.0)
+        with GroundLink(Path("missions/sso.toml"), world_port=world.getsockname()[1]) as ground:
+            page = world.recvfrom(1024)[1]
+            for num in (7, 8, 7):  # the last one is the first again, from a download
+                ev = Event(5, 5.0, p.EVENT_CMD_RECEIVED, p.SEV_INFO, 0, float(p.CMD_PING), num)
+                world.sendto(ev.encode(), page)
+            world.sendto(make_hk(6).encode(), page)
+            poll_until(ground, lambda: ground.last_hk is not None)
+            assert [ev.num for ev in ground.events] == [7, 8]
 
 
 def test_repeated_or_late_frames_are_not_counted_as_lost() -> None:
@@ -784,22 +831,24 @@ def poll_until(ground: GroundLink, done: Callable[[], bool]) -> None:
 
 
 def test_format_lifecycle_and_command_events() -> None:
-    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 0.0)) == (
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 0.0, 1)) == (
         "Software started"
     )
-    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 108_000.0)) == (
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_STARTED, p.SEV_INFO, 0, 108_000.0, 1)) == (
         "Software started"
     )
-    assert format_event(Event(1, 100.0, p.EVENT_FSW_RESTORED, p.SEV_INFO, 0, 125.0)) == (
+    assert format_event(Event(1, 100.0, p.EVENT_FSW_RESTORED, p.SEV_INFO, 0, 125.0, 1)) == (
         "Software restored"
     )
     assert (
-        format_event(Event(1, 100.0, p.EVENT_CMD_RECEIVED, p.SEV_INFO, 0, float(p.CMD_SET_HEATER)))
+        format_event(
+            Event(1, 100.0, p.EVENT_CMD_RECEIVED, p.SEV_INFO, 0, float(p.CMD_SET_HEATER), 1)
+        )
         == "SET_HEATER accepted"
     )
     assert (
         format_event(
-            Event(1, 100.0, p.EVENT_CMD_REJECTED, p.SEV_YELLOW, 0, float(p.CMD_CLEAR_RECORDER))
+            Event(1, 100.0, p.EVENT_CMD_REJECTED, p.SEV_YELLOW, 0, float(p.CMD_CLEAR_RECORDER), 1)
         )
         == "CLEAR_RECORDER rejected"
     )

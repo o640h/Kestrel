@@ -336,6 +336,31 @@ void busiest_tick_reports_every_event() {
     check(out.events.events()[13].event_id == EVENT_TANK_HEATER_ON); // the last one pushed
 }
 
+void every_event_gets_its_own_number() {
+    FlightSoftware fsw(0.0, 1);
+    (void)fsw.step(sample_sensor(1)); // FSW_STARTED
+    std::array<Event, 1> out{};
+    const Command first{.seq_id = 1, .cmd_id = CMD_PING};
+    const Command second{.seq_id = 2, .cmd_id = CMD_PING};
+    (void)fsw.handle_command(first, {}, out);
+    (void)fsw.handle_command(first, {}, out); // a resend is not another event
+    (void)fsw.handle_command(second, {}, out);
+    (void)fsw.step(sample_sensor(2, 0)); // eclipse
+
+    std::uint32_t num = 1;
+    for (const Event& ev : fsw.state().event_log.events()) {
+        check(ev.num == num);
+        num += 1;
+    }
+    check(num >= 5);
+}
+
+void corrupt_first_tick_is_ignored() {
+    FlightSoftware fsw(0.0, 1);
+    check(!fsw.step(sample_sensor(std::uint64_t{1} << 63U)));
+    check(fsw.step(sample_sensor(1)).has_value());
+}
+
 void event_log_has_fixed_capacity_and_wraps() {
     FlightSoftware fsw(0.0, 1);
     for (std::uint64_t tick = 1; tick <= 200; ++tick) {
@@ -511,6 +536,8 @@ int main() {
     red_and_high_temperature_limits_trip_and_emit_alarms();
     non_finite_sensor_reading_trips_red_limit();
     busiest_tick_reports_every_event();
+    every_event_gets_its_own_number();
+    corrupt_first_tick_is_ignored();
     event_log_has_fixed_capacity_and_wraps();
     recorder_frames_count_up_on_the_stride_and_stop_at_capacity();
     recorder_stores_on_stride_and_dump_stored_returns_chronological_data();

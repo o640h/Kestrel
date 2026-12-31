@@ -5,16 +5,22 @@
 ### Added
 
 - Events when S-band and X-band switch on and off. `SensorTick` now tells `fsw` which radios are in contact.
+- LIVE saves every 5 minutes as well as on exit, so a crash or power cut loses minutes rather than the session.
 
 ### Changed
 
 - The onboard event log holds 128 events instead of 64, about a day's worth.
-- Save files are now version 3. An older one is not read: LIVE starts with a fresh warm-up instead.
+- Save files are now version 4. An older one is not read: LIVE starts with a fresh warm-up instead.
 - `STATUS` from `world` carries the next frame and event sequence counts.
+- Events carry an onboard number (`num`), counted from launch.
 
 ### Fixed
 
 - A stored-data download asks again for a page when a packet was lost, even if live packets arrived alongside it.
+- Live frames and events lost during a pass are fetched from the onboard recorder and event log straight away.
+- Two identical commands in the same second show as two events.
+- `fsw` refuses an `--epoch` or `--away-s` that is not a real time, and ignores a corrupt first tick.
+- A malformed web origin is refused with a 403 instead of a server error.
 - A mode switch whose request was lost is sent again, instead of leaving the console waiting forever.
 - Yellow alarms leave a full event log before red ones, so rejected commands cannot push out a red alarm.
 - A repeated or late packet no longer adds thousands to Lost Frames.

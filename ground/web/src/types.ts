@@ -24,8 +24,8 @@ export interface Status {
 
 export interface Housekeeping {
   tick: number;
-  utc_s: number;
-  met_s: number;
+  utc_s: Num;
+  met_s: Num;
   x_m: Num;
   y_m: Num;
   z_m: Num;
@@ -59,6 +59,7 @@ export interface Housekeeping {
 
 /** Received during a pass, and predicted by the ground from the last frame between passes. */
 export interface Orbit {
+  utc_s: number;
   source: "telemetry" | "predicted" | "stale";
   position_m: Vec3;
   velocity_m_s: Vec3;
@@ -118,8 +119,10 @@ export type History = Record<SeriesKey, Num[]> & {
 };
 
 export interface EventRow {
+  /** Onboard count since launch, so two alike events in one second stay apart. */
+  num: number;
   tick: number;
-  utc_s: number;
+  utc_s: Num;
   event_id: number;
   /** Limit the event is about, 0 if none. One second can bring several. */
   limit: number;

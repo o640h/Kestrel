@@ -1,6 +1,7 @@
 """Lockstep UDP client & subprocess manager for the C++ flight software."""
 
 import os
+import select
 import socket
 import subprocess
 from pathlib import Path
@@ -167,12 +168,18 @@ class FswLink:
             f"fsw did not acknowledge command seq={cmd.seq_id} after {self._max_retries} tries"
         )
 
+    def _drain(self) -> None:
+        """Throw away late replies to earlier resends, which would be mistaken for the next one."""
+        while select.select([self._sock], [], [], 0.0)[0]:
+            self._sock.recv(512)
+
     def save_state(self) -> int | None:
         """Ask fsw to atomically save its current state; returns the saved tick or None."""
         if self.state_dir is None or self._proc.poll() is not None:
             return None
         for _ in range(self._max_retries):
             try:
+                self._drain()
                 self._sock.send(b"CTRL save")
                 raw = self._sock.recv(64)
                 if raw.startswith(b"SAVED "):

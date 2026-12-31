@@ -258,12 +258,13 @@ class Event:
     severity: int
     limit: int
     value: float
+    num: int
 
     APID: ClassVar[int] = 4
     PACKET_TYPE: ClassVar[int] = 0
-    PAYLOAD_SIZE: ClassVar[int] = 31
+    PAYLOAD_SIZE: ClassVar[int] = 35
     ENCODED_SIZE: ClassVar[int] = HEADER_SIZE + PAYLOAD_SIZE
-    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdHBId")
+    _STRUCT: ClassVar[struct.Struct] = struct.Struct(">HHHQdHBIdI")
 
     def encode(self, seq: int = 0) -> bytes:
         return self._STRUCT.pack(
@@ -276,6 +277,7 @@ class Event:
             self.severity,
             self.limit,
             self.value,
+            self.num,
         )
 
     @classmethod

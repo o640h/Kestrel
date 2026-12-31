@@ -113,7 +113,9 @@ CommandResult FlightSoftware::handle_command(const Command& cmd, std::span<House
         .severity = accepted ? SEV_INFO : SEV_YELLOW,
         .limit = 0,
         .value = static_cast<double>(cmd.cmd_id),
+        .num = state_.next_event_num,
     };
+    state_.next_event_num += 1;
     state_.event_log.push(ev);
     if (ev_out.empty()) {
         return {.ack = ack};
@@ -179,6 +181,8 @@ std::optional<StepOutput> FlightSoftware::step(const SensorTick& sensor) noexcep
         if (!std::isfinite(sensor.utc_s)) {
             utc_s = last.utc_s + static_cast<double>(sensor.tick - last.tick);
         }
+    } else if (sensor.tick > MAX_FIRST_TICK) {
+        return std::nullopt;
     }
     state_.steps_executed += 1;
 
@@ -217,6 +221,8 @@ std::optional<StepOutput> FlightSoftware::step(const SensorTick& sensor) noexcep
         events.push(heaters.tank.on ? EVENT_TANK_HEATER_ON : EVENT_TANK_HEATER_OFF, SEV_INFO,
                     sensor.tank_temp_c);
     }
+    events.number_from(state_.next_event_num);
+    state_.next_event_num += static_cast<std::uint32_t>(events.len());
     state_.event_log.extend(events.events());
 
     // 4. Pack reply packets

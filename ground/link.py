@@ -104,7 +104,7 @@ class GroundLink:
         self.lost_frames: int = 0
         self._history_by_tick: dict[int, Housekeeping] = {}
         self.events: deque[Event] = deque(maxlen=256)  # twice the onboard log
-        self._seen_events: dict[tuple[int, int, int, float, float | None], None] = {}
+        self._seen_events: dict[tuple[int, int, int], None] = {}
         self._session_id: int | None = None
         self._awaiting_session: bool = False
         # The world adds one to its session id per mode request, so this is the session asked for
@@ -130,6 +130,7 @@ class GroundLink:
         self._dump_page_ev: int = 0
         self._dump_page_max_utc: float = 0.0
         self._dump_page_lossy: bool = False
+        self._dump_events_lost: bool = False
         self.dump_records: int = 0  # records received by the current (or last) paged dump
 
         self._send_ctrl("hello")
@@ -186,6 +187,7 @@ class GroundLink:
         self._dump_page_hk = 0
         self._dump_page_ev = 0
         self._dump_page_lossy = False
+        self._dump_events_lost = False
         self._dump_page_max_utc = 0.0  # moved only by frames received, not by the time asked for
         self._dump_sent_mono = time.monotonic()
         self._dump_seq_id = self.send_command(
@@ -256,6 +258,18 @@ class GroundLink:
     def _count_frame(self, seq: int) -> None:
         self.last_hk_seq, missed = self._check_seq(self.last_hk_seq, seq)
         self.lost_frames += missed
+        self._recover(frames=missed)
+
+    def _recover(self, *, frames: int = 0, events: int = 0) -> None:
+        """Fetch what was just lost from the recorder and event log, if Kestrel can be reached.
+
+        Live frames never move the checkpoint during a download, so it still marks the last good
+        one. A download already running notices the gap itself and repeats its page.
+        """
+        self._dump_events_lost |= events > 0
+        if frames + events > 0 and self.contact_station is not None and not self.dumping:
+            self.dump_records = 0
+            self._request_dump_page(self._last_contact_utc, hk_only=False)
 
     def _is_wanted(self, sid: int) -> bool:
         """Whether this is the session last asked for, or one started since by another client."""
@@ -331,9 +345,12 @@ class GroundLink:
                     if len(next_seqs) == 2:
                         self.last_hk_seq, missed = self._check_next(self.last_hk_seq, next_seqs[0])
                         self.lost_frames += missed
-                        self._last_event_seq, _ = self._check_next(
+                        self._last_event_seq, missed_events = self._check_next(
                             self._last_event_seq, next_seqs[1]
                         )
+                        # Still in the same contact: at AOS and LOS the lines below take over
+                        if prev_contact is not None and parts[4] != "none":
+                            self._recover(frames=missed, events=missed_events)
                     self.mode = "live" if parts[2] == "live" else "scenario"
                     self.warp = warp_val
                     raw_contact = parts[4] if len(parts) >= 5 else "none"
@@ -372,11 +389,13 @@ class GroundLink:
                     self.last_rx_mono = now
                 updated = True
             elif isinstance(pkt, Event):
-                self._last_event_seq, _ = self._check_seq(self._last_event_seq, decode_seq(raw))
+                self._last_event_seq, missed = self._check_seq(
+                    self._last_event_seq, decode_seq(raw)
+                )
+                self._recover(events=missed)
                 if self._dump_seq_id is not None and pkt.utc_s >= self._dump_since_utc:
                     self._dump_page_ev += 1
-                val_key = None if math.isnan(pkt.value) else pkt.value
-                ev_key = (pkt.tick, pkt.event_id, pkt.limit, pkt.utc_s, val_key)
+                ev_key = (pkt.num, pkt.tick, pkt.event_id)
                 if ev_key not in self._seen_events:
                     self._seen_events[ev_key] = None
                     if len(self._seen_events) > _SEEN_EVENTS_MAX:
@@ -390,13 +409,15 @@ class GroundLink:
                     pkt.cmd_id == CMD_DUMP_STORED
                     and pkt.seq_id == self._dump_seq_id
                     and pkt.status == ACK_OK
+                    and math.isfinite(pkt.value)
                 ):
                     expected_items = round(pkt.value)
                     received_items = self._dump_page_hk + self._dump_page_ev
                     # Live packets count too and can hide a loss, so check the sequence counts as well
                     short = received_items < expected_items or self._dump_page_lossy
                     if short and self.contact_station is not None:
-                        self._request_dump_page(self._dump_since_utc, hk_only=self._dump_hk_only)
+                        hk_only = self._dump_hk_only and not self._dump_events_lost
+                        self._request_dump_page(self._dump_since_utc, hk_only=hk_only)
                     else:
                         self.dump_records += expected_items
                         self._last_contact_utc = max(

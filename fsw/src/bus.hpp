@@ -17,6 +17,9 @@ namespace kestrel {
 
 /// How far one tick may jump ahead. World never skips any, so a bigger jump is a corrupt number.
 inline constexpr std::uint64_t MAX_TICK_JUMP = 60;
+/// The latest believable first tick, about 136 years in. A corrupt one would make every later tick
+/// look old.
+inline constexpr std::uint64_t MAX_FIRST_TICK = 0xFFFF'FFFF;
 /// How many numbered commands are remembered, so a late resend is answered but not run again.
 inline constexpr std::size_t RECENT_ACKS = 8;
 
@@ -47,6 +50,7 @@ struct FlightState {
     HeaterController heaters;
     LimitMonitor limits;
     EventLog event_log;
+    std::uint32_t next_event_num = 1;
     TelemetryRecorder recorder;
     std::optional<StepOutput> last_reply = std::nullopt;
     std::array<CommandAck, RECENT_ACKS> recent_acks{}; // newest first, `seq_id` 0 = empty
@@ -64,6 +68,7 @@ public:
     /// Handle one SensorTick in lockstep.
     /// - Duplicate tick (== last): returns the saved reply without re-stepping.
     /// - Stale old tick (< last) or a jump past MAX_TICK_JUMP: returns nothing (ignored).
+    /// - First tick past MAX_FIRST_TICK: also ignored.
     /// - New tick (> last): steps once, saves the reply, and returns it.
     [[nodiscard]] std::optional<StepOutput> step(const SensorTick& sensor) noexcept;
 

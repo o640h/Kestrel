@@ -63,7 +63,7 @@ uv run python -m world.run --mode live --state-dir .kestrel    # custom LIVE sav
 uv run python -m world.run --mode live --no-save               # skip loading/saving LIVE state
 ```
 
-LIVE mode saves its state on exit into `.kestrel/` (`live_state.json` and `fsw_state_<tick>.bin`) and catches up automatically on restart. To wipe the saved session and start fresh:
+LIVE mode saves its state every 5 minutes and on exit into `.kestrel/` (`live_state.json` and `fsw_state_<tick>.bin`) and catches up automatically on restart. To wipe the saved session and start fresh:
 
 ```bash
 rm -rf .kestrel

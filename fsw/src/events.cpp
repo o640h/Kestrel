@@ -69,4 +69,11 @@ void TickEvents::push_limit(std::uint16_t event_id, std::uint8_t severity, std::
     len_ += 1;
 }
 
+void TickEvents::number_from(std::uint32_t first) noexcept {
+    for (Event& ev : std::span(items_).first(len_)) {
+        ev.num = first;
+        first += 1;
+    }
+}
+
 } // namespace kestrel

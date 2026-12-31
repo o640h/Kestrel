@@ -51,7 +51,7 @@ export function Events({ snapshot, rows }: Props & { rows: number }) {
               <div
                 className={`event ${e.severity}`}
                 // Two commands in one second differ only in their message
-                key={`${e.tick}-${e.event_id}-${e.limit}-${e.utc_s}-${e.message}`}
+                key={`${e.num}-${e.tick}-${e.event_id}`}
               >
                 <span className="note">{clock(e.utc_s)}</span>
                 <span>{e.message}</span>

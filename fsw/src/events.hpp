@@ -56,6 +56,9 @@ public:
     void push_limit(std::uint16_t event_id, std::uint8_t severity, std::uint32_t limit,
                     double value) noexcept;
 
+    /// Give the events consecutive numbers, starting at `first`.
+    void number_from(std::uint32_t first) noexcept;
+
     [[nodiscard]] std::size_t len() const noexcept {
         return len_;
     }

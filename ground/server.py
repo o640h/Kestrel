@@ -805,6 +805,7 @@ class ConsoleBridge:
             "window": window,
             "events": [
                 {
+                    "num": ev.num,
                     "tick": ev.tick,
                     "utc_s": _finite(ev.utc_s),
                     "event_id": ev.event_id,
@@ -812,7 +813,7 @@ class ConsoleBridge:
                     "severity": _SEVERITY.get(ev.severity, "info"),
                     "message": format_event(ev),
                 }
-                for ev in sorted(link.events, key=lambda e: (e.utc_s, e.tick))
+                for ev in sorted(link.events, key=lambda e: (e.utc_s, e.num))
             ],
             "passes": self._pass_rows(now_utc_s) if now_utc_s is not None else [],
             "radio": self._radio(fix) if fix is not None else None,
@@ -845,7 +846,10 @@ def _station_row(s: GroundStation, contact: str | None) -> dict[str, Any]:
 
 def _is_local_origin(origin: str | None) -> bool:
     """Only pages served from this machine may drive the spacecraft (tools send no Origin)."""
-    return origin is None or urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
+    try:
+        return origin is None or urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
+    except ValueError:  # not a URL at all, such as "http://[bad"
+        return False
 
 
 def create_app(bridge: ConsoleBridge, dist: Path = _WEB_DIST) -> web.Application:
