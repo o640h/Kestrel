@@ -95,8 +95,9 @@ def save_live_snapshot(
             pass
         return False
 
-    # 2. Only after live_state.json is safely replaced, clean up older fsw_state_*.bin files
-    for old in state_dir.glob("fsw_state_*.bin"):
+    # 2. Only after live_state.json is safely replaced, clean up older fsw_state_*.bin files,
+    # along with any .tmp left by a save that was cut short
+    for old in state_dir.glob("fsw_state_*.bin*"):
         if old.name != fsw_file:
             try:
                 old.unlink(missing_ok=True)

@@ -3,12 +3,15 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -203,6 +206,33 @@ def test_ctrl_c_to_process_group_saves_live_snapshot_cleanly(tmp_path: Path) -> 
     data = json.loads(world_file.read_text(encoding="utf-8"))
     fsw_file = tmp_path / data["fsw_state_file"]
     assert fsw_file.is_file()
+
+
+def test_slow_disk_gets_one_save_request(tmp_path: Path) -> None:
+    """fsw runs every request it receives, so repeats would keep it too busy for the next tick."""
+    with (
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as fsw,
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock,
+    ):
+        fsw.bind(("127.0.0.1", 0))
+        fsw.settimeout(5.0)
+        sock.connect(fsw.getsockname())
+        sock.settimeout(0.05)
+        link = FswLink.__new__(FswLink)  # no process: this test plays the part of fsw
+        link._sock = sock
+        link._proc = Mock(poll=lambda: None)
+        link.state_dir = tmp_path
+
+        with ThreadPoolExecutor(1) as pool:
+            saved = pool.submit(link.save_state)
+            request, addr = fsw.recvfrom(64)
+            assert request == b"CTRL save"
+            time.sleep(0.5)  # ten receive timeouts long
+            fsw.sendto(b"SAVED 42", addr)
+            assert saved.result(timeout=5.0) == 42
+        fsw.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            fsw.recv(64)
 
 
 @pytest.mark.integration

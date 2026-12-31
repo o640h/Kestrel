@@ -4,6 +4,7 @@ import os
 import select
 import socket
 import subprocess
+import time
 from pathlib import Path
 from typing import Self
 
@@ -19,6 +20,7 @@ from protocol.generated.packets import (
     decode_seq,
 )
 
+_SAVE_TIMEOUT_S = 10.0  # a busy disk can hold up fsw's fsync for seconds
 _RX_BUFFER_BYTES = 1 << 20  # a full event log and a page of frames arrive in one burst
 
 # KESTREL_FSW_BIN picks another build, such as the ASan + UBSan one
@@ -174,24 +176,28 @@ class FswLink:
             self._sock.recv(512)
 
     def save_state(self) -> int | None:
-        """Ask fsw to atomically save its current state; returns the saved tick or None."""
+        """Ask fsw to atomically save its current state; returns the saved tick or None.
+
+        The request is sent once: fsw runs every copy it gets, so repeating it to a slow disk
+        would queue up more saves and leave fsw too busy for the next tick.
+        """
         if self.state_dir is None or self._proc.poll() is not None:
             return None
-        for _ in range(self._max_retries):
-            try:
-                self._drain()
-                self._sock.send(b"CTRL save")
-                raw = self._sock.recv(64)
+        deadline = time.monotonic() + _SAVE_TIMEOUT_S
+        try:
+            self._drain()
+            self._sock.send(b"CTRL save")
+            while time.monotonic() < deadline and self._proc.poll() is None:
+                try:
+                    raw = self._sock.recv(512)
+                except TimeoutError:
+                    continue
                 if raw.startswith(b"SAVED "):
                     return int(raw.split()[1])
                 if raw == b"SAVE_ERR":
                     return None
-            except TimeoutError, ConnectionRefusedError:
-                if self._proc.poll() is not None:
-                    return None
-                continue
-            except OSError, ValueError, IndexError:
-                return None
+        except OSError, ValueError, IndexError:
+            pass
         return None
 
     def close(self) -> None:
