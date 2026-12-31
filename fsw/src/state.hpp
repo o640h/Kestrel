@@ -9,7 +9,7 @@
 
 namespace kestrel {
 
-/// Big enough for any state (~115 KB used). The caller keeps one buffer for the whole run.
+/// Big enough for any state (~108 KB at most). The caller keeps one buffer for the whole run.
 inline constexpr std::size_t STATE_BUF_SIZE = std::size_t{160} * 1024;
 
 /// Encode the full FlightSoftware state into `buf`: magic header, version, fields, CRC32 trailer.

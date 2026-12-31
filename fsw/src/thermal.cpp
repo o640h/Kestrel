@@ -38,8 +38,9 @@ void Heater::set_mode(HeaterMode new_mode, std::uint32_t duration_ticks) noexcep
 }
 
 bool Heater::update(double temp_c, double on_c, double off_c, bool red_limit_active) noexcept {
-    // Autonomous fault protection: a red temperature limit always cancels a manual override
-    if (red_limit_active) {
+    // Back to Auto once the override has run its time, so it ends even if contact is lost.
+    // Autonomous fault protection: a red temperature limit always cancels one early.
+    if (red_limit_active || override_ticks == 0) {
         set_mode(HeaterMode::Auto, 0);
     }
 
@@ -56,13 +57,8 @@ bool Heater::update(double temp_c, double on_c, double off_c, bool red_limit_act
         break;
     }
 
-    // Count down manual override timer so the heater returns to Auto even if contact is lost
-    if (mode != HeaterMode::Auto) {
-        if (override_ticks > 1) {
-            override_ticks -= 1;
-        } else {
-            set_mode(HeaterMode::Auto, 0);
-        }
+    if (override_ticks > 0) {
+        override_ticks -= 1;
     }
     return on != was_on;
 }

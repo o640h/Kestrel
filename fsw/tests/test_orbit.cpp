@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 
 using namespace kestrel;
 
@@ -33,6 +34,36 @@ void broken_latitude_at_the_crossing_does_not_lose_an_orbit() {
     check(tracker.update(11.0, 0.5, 525'000.0).orbit_num == 2);
 }
 
+void orbits_hidden_by_a_dead_latitude_sensor_are_counted() {
+    constexpr double period_s = 5'700.0;
+    // Lose latitude for 1 s up to three orbits, starting and ending all round the orbit
+    for (int start = 5'800; start < 11'500; start += 380) {
+        for (int length = 1; length < 17'100; length += 333) {
+            OrbitTracker good(1);
+            OrbitTracker faulty(1);
+            OrbitReading expected;
+            OrbitReading actual;
+            for (int t = 0; t <= start + length + 6'000; t += t % 60 == 0 ? 1 : 59) {
+                const double lat = 80.0 * std::sin(2.0 * std::numbers::pi * (t - 30) / period_s);
+                const bool lost = t >= start && t < start + length;
+                expected = good.update(t, lat, 525'000.0);
+                actual = faulty.update(t, lost ? std::numeric_limits<double>::quiet_NaN() : lat,
+                                       525'000.0);
+                check(lost || actual.orbit_num == expected.orbit_num);
+            }
+            check(std::abs(actual.period_s - period_s) < 60.0);
+        }
+    }
+}
+
+void clock_stepping_back_does_not_give_a_false_period() {
+    OrbitTracker tracker(1);
+    (void)tracker.update(9.0, -0.5, 525'000.0);
+    (void)tracker.update(11.0, 0.5, 525'000.0);
+    (void)tracker.update(-500.0, -0.5, 525'000.0);
+    check(tracker.update(-490.0, 0.5, 525'000.0).period_s > 5'000.0);
+}
+
 void southbound_crossing_does_not_count_an_orbit() {
     OrbitTracker tracker(7);
     (void)tracker.update(0.0, 0.5, 525'000.0);
@@ -59,6 +90,8 @@ int main() {
     geocentric_radius_matches_wgs84_at_equator_and_pole();
     period_falls_back_to_kepler_then_locks_onto_measured_crossings();
     broken_latitude_at_the_crossing_does_not_lose_an_orbit();
+    orbits_hidden_by_a_dead_latitude_sensor_are_counted();
+    clock_stepping_back_does_not_give_a_false_period();
     southbound_crossing_does_not_count_an_orbit();
     orbit_zero_starts_at_one_and_a_snapshot_restores_everything();
 }

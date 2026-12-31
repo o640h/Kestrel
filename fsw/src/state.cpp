@@ -15,8 +15,9 @@ namespace {
 constexpr std::array<std::uint8_t, 6> STATE_MAGIC{'K', 'S', 'T', 'F', 'S', 'W'};
 constexpr std::uint16_t STATE_VERSION = 4;
 constexpr std::size_t CRC_SIZE = 4;
+constexpr std::uint32_t ALL_LIMITS = (LIMIT_TANK_TEMP_RED << 1U) - 1U; // every defined bit
 
-/// Standard IEEE 802.3 CRC32 (tableless bitwise form; ~115 KB hashes in about 1 ms).
+/// Standard IEEE 802.3 CRC32 (tableless bitwise form; ~108 KB hashes in about 1 ms).
 std::uint32_t crc32(std::span<const std::uint8_t> bytes) noexcept {
     std::uint32_t crc = 0xFFFF'FFFFU;
     for (const std::uint8_t byte : bytes) {
@@ -424,7 +425,11 @@ std::optional<FlightSoftware> decode_state(std::span<const std::uint8_t> bytes) 
     s.prev_s_band_on = read_optional_bool(r);
     s.prev_x_band_on = read_optional_bool(r);
     s.heaters = read_heaters(r);
-    s.limits = LimitMonitor(r.u32());
+    const std::uint32_t limit_flags = r.u32();
+    if (limit_flags > ALL_LIMITS) {
+        r.fail();
+    }
+    s.limits = LimitMonitor(limit_flags);
     s.event_log = read_event_log(r);
     s.next_event_num = r.u32();
     s.recorder = read_recorder(r);

@@ -43,9 +43,10 @@ void override_counts_down_then_returns_to_auto() {
     heaters.battery.set_mode(HeaterMode::Off, 3);
     for (int i = 0; i < 3; ++i) {
         check(!step_battery(heaters, 4.0));
+        check(heaters.battery.mode == HeaterMode::Off); // what drove this tick, even the last one
     }
-    check(heaters.battery.mode == HeaterMode::Auto);
     check(step_battery(heaters, 4.0));
+    check(heaters.battery.mode == HeaterMode::Auto);
 }
 
 void red_limit_cancels_override() {

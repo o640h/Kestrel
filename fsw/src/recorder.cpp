@@ -38,7 +38,9 @@ std::size_t TelemetryRecorder::len_after(std::uint64_t tick) const noexcept {
 }
 
 bool TelemetryRecorder::restore(std::span<const Housekeeping> slots, std::size_t head) noexcept {
-    if (slots.size() > RECORDER_CAP || head >= RECORDER_CAP) {
+    // Until the recorder is full, the next slot to write is the one after the last
+    const bool full = slots.size() == RECORDER_CAP;
+    if (slots.size() > RECORDER_CAP || head >= RECORDER_CAP || (!full && head != slots.size())) {
         return false;
     }
     std::ranges::copy(slots, entries_.begin());
